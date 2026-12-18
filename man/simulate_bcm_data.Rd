@@ -81,6 +81,11 @@ before it. In the active arm, outcomes after discontinuation at visit
 \eqn{j} follow the causal model: mean \eqn{\mu_{c,u} + k_0(\mu_{a,j} -
   \mu_{c,j})} at later visits \eqn{u}, with the same conditional
 distribution given earlier outcomes as on treatment.
+
+Discontinuation depends on the outcome at the previous visit whether or
+not that outcome is observed. With \code{p_missing > 0} the data are
+therefore slightly missing not at random with respect to the analysis
+model, which can cause a small bias.
 }
 \examples{
 sim <- simulate_bcm_data(n_per_arm = 50, seed = 1)

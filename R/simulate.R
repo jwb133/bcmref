@@ -38,6 +38,11 @@
 #'   \mu_{c,j})} at later visits \eqn{u}, with the same conditional
 #'   distribution given earlier outcomes as on treatment.
 #'
+#'   Discontinuation depends on the outcome at the previous visit whether or
+#'   not that outcome is observed. With `p_missing > 0` the data are
+#'   therefore slightly missing not at random with respect to the analysis
+#'   model, which can cause a small bias.
+#'
 #' @return A list with elements `data` (long format, one row per subject and
 #'   follow-up visit, with columns `id`, `group`, `visit`, `baseline`,
 #'   `outcome`), `data_ice` (first visit after discontinuation for subjects
