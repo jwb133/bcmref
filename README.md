@@ -32,7 +32,7 @@ missing at random.
 
 ```r
 # install.packages("remotes")
-remotes::install_github("OWNER/bcmref")
+remotes::install_github("jwb133/bcmref")
 ```
 
 Installation compiles the Stan model, which takes a few minutes.
