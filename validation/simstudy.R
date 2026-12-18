@@ -17,11 +17,11 @@ one <- function(r, pmiss) {
   sim <- simulate_bcm_data(n_per_arm = 200, k0 = 0.5, p_post_ice_missing = pmiss,
                            p_missing = 0.05, seed = 1000 + r, n_truth = 0)
   fb <- suppressWarnings(bcm(sim$data, sim$vars, sim$data_ice,
-                             k0_prior = k0_normal(0, 10),
+                             k0_prior = prior_normal(0, 10),
                              chains = 2, iter = 1000, seed = r, cores = 1))
   s <- summary(fb)$tp_effect[5, ]
   cm <- suppressMessages(bcm_impute(sim$data, sim$vars, sim$data_ice,
-                                    k0_prior = k0_normal(0, 10),
+                                    k0_prior = prior_normal(0, 10),
                                     se = "jackknife", progress = FALSE))
   e <- cm$estimates[5, ]
   cc <- subset(sim$complete, visit == 26)

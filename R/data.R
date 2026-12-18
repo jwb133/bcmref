@@ -60,6 +60,12 @@ print.bcm_vars <- function(x, ...) {
 #'   ICE.
 #' @param reference The level of `vars$group` that is the reference (control)
 #'   arm. Defaults to the first level.
+#' @param times Numeric visit times, used by the decay parameter `k1` (the
+#'   maintained effect at time \eqn{t_u} after an ICE at the visit at time
+#'   \eqn{t_j} is multiplied by \eqn{k_1^{t_u - t_j}}). Either in visit
+#'   order or named by visit. Must be strictly increasing. By default, if the
+#'   visit variable is numeric its values are used; otherwise `times` must be
+#'   given whenever `k1` is not fixed at 1.
 #'
 #' @details
 #' Outcomes after the ICE that are observed are used in the analysis; those
@@ -70,7 +76,7 @@ print.bcm_vars <- function(x, ...) {
 #'
 #' @return An object of class `bcm_data`.
 #' @export
-bcm_data <- function(data, vars, data_ice = NULL, reference = NULL) {
+bcm_data <- function(data, vars, data_ice = NULL, reference = NULL, times = NULL) {
   if (!inherits(vars, "bcm_vars")) stop("`vars` must be created by bcm_vars().", call. = FALSE)
   data <- as.data.frame(data)
   needed <- c(vars$id, vars$visit, vars$outcome, vars$group, vars$covariates)
@@ -88,6 +94,21 @@ bcm_data <- function(data, vars, data_ice = NULL, reference = NULL) {
   visits <- if (is.factor(v)) levels(droplevels(v)) else as.character(sort(unique(v)))
   K <- length(visits)
   vis_idx <- match(as.character(v), visits)
+  if (!is.null(times)) {
+    if (!is.numeric(times) || length(times) != K || anyNA(times)) {
+      stop("`times` must be a numeric vector with one value per visit (", K, ").", call. = FALSE)
+    }
+    if (!is.null(names(times))) {
+      if (!setequal(names(times), visits)) stop("The names of `times` must be the visits.", call. = FALSE)
+      times <- times[visits]
+    }
+    times <- unname(as.numeric(times))
+  } else if (is.numeric(v)) {
+    times <- as.numeric(visits)
+  }
+  if (!is.null(times) && any(diff(times) <= 0)) {
+    stop("Visit times must be strictly increasing in visit order.", call. = FALSE)
+  }
 
   ## subjects ----------------------------------------------------------------
   ids <- unique(data[[vars$id]])
@@ -165,7 +186,7 @@ bcm_data <- function(data, vars, data_ice = NULL, reference = NULL) {
 
   structure(list(
     Y = Y, X = X, trt = trt, D = as.integer(D), ids = ids, visits = visits,
-    n = n, K = K,
+    times = times, n = n, K = K,
     groups = c(reference = reference, active = active),
     vars = vars,
     covariate_data = subj_df,
@@ -183,6 +204,7 @@ bcm_data <- function(data, vars, data_ice = NULL, reference = NULL) {
 print.bcm_data <- function(x, ...) {
   cat("<bcm_data>", x$n, "subjects,", x$K, "post-baseline visits\n")
   cat("  Visits:", paste(x$visits, collapse = ", "), "\n")
+  if (!is.null(x$times)) cat("  Visit times:", paste(signif(x$times, 4), collapse = ", "), "\n")
   cat("  Reference group:", x$groups[["reference"]], " Active group:", x$groups[["active"]], "\n")
   cat("  Covariate columns:", if (ncol(x$X)) paste(colnames(x$X), collapse = ", ") else "(none)", "\n\n")
   print(ice_table(x))
@@ -210,7 +232,8 @@ ice_table <- function(dat) {
 # Build the Stan data list for (a possibly resampled) set of subjects.
 # `idx` indexes subjects of `dat` (duplicates allowed, as in the bootstrap).
 make_stan_data <- function(dat, idx = seq_len(dat$n), priors, k0_prior,
-                           compute_log_lik = FALSE) {
+                           k1_prior = prior_fixed(1), compute_log_lik = FALSE) {
+  times <- dat_times(dat, k1_prior)
   K <- dat$K
   Y <- (dat$Y[idx, , drop = FALSE] - dat$y_center) / dat$y_scale
   X <- dat$X[idx, , drop = FALSE]
@@ -256,9 +279,17 @@ make_stan_data <- function(dat, idx = seq_len(dat$n), priors, k0_prior,
     mu_prior_sd = priors$mu_sd, alpha_prior_sd = priors$alpha_sd,
     tau_prior_scale = priors$tau_scale, lkj_shape = priors$lkj_shape,
     ice_prior = as.array(ice_prior),
+    times = as.array(times),
     compute_log_lik = as.integer(compute_log_lik)
-  ), k0_stan_data(k0_prior))
+  ), param_stan_data(k0_prior, "k0"), param_stan_data(k1_prior, "k1"))
   # position (in `idx`) of each subject in the Stan data
   attr(out, "order") <- ord
   out
+}
+
+# Visit times for the k1 decay; only needed if k1 is not fixed at 1
+dat_times <- function(dat, k1_prior) {
+  if (!is.null(dat$times)) return(dat$times)
+  if (identical(k1_prior$type, "fixed") && k1_prior$hyper[1] == 1) return(seq_len(dat$K))
+  stop("The visit variable is not numeric, so `times` must be given to use k1.", call. = FALSE)
 }

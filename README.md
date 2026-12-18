@@ -10,17 +10,20 @@ The package implements:
   (2026a), fitted with Stan. It uses the single-parameter causal model of
   White, Royes and Best (2020) with a prior on the maintained effect
   parameter `k0`, and is extended to use post-ICE outcomes when they are
-  observed (Nansereko et al., 2026b).
+  observed (Nansereko et al., 2026b). Optionally, a decay parameter `k1`
+  lets the maintained effect wear off over time after the ICE (White et
+  al.'s two-parameter form, `k0 * k1^(time since ICE)`).
 * **`bcm_impute()`**: imputation-based estimators that use the causal model
   only to impute missing data. The model is fitted by MAP estimation, missing
   outcomes are imputed by conditional mean or multiple imputation, and the
   completed data are analysed by ANCOVA. Inference uses the jackknife or the
   bootstrap.
-* **Priors for `k0`**: `k0_normal()` (optionally truncated), `k0_beta()`,
-  `k0_uniform()`, `k0_triangular()` and `k0_fixed()` (`k0_fixed(0)` gives
-  J2R and `k0_fixed(1)` gives CIR).
-* **`bcm_k0_sensitivity()`**: exact, refit-free sensitivity analysis over
-  `k0` priors when no post-ICE data are observed.
+* **Priors for `k0` and `k1`**: `prior_normal()` (optionally truncated), `prior_beta()`,
+  `prior_uniform()`, `prior_triangular()` and `prior_fixed()` (with `k1` fixed at its
+  default of 1, `k0_prior = prior_fixed(0)` gives J2R and `prior_fixed(1)`
+  gives CIR).
+* **`bcm_prior_sensitivity()`**: exact, refit-free sensitivity analysis over
+  `k0` and `k1` priors when no post-ICE data are observed.
 * **`simulate_bcm_data()`**: simulation from the causal model.
 
 Unlike the papers, which assume that post-ICE outcomes are either all
@@ -47,11 +50,11 @@ vars <- bcm_vars(id = "id", visit = "visit", outcome = "outcome",
                  group = "group", covariates = "baseline")
 
 # Fully Bayesian
-fit <- bcm(sim$data, vars, sim$data_ice, k0_prior = k0_normal(0, 1), seed = 1)
+fit <- bcm(sim$data, vars, sim$data_ice, k0_prior = prior_normal(0, 1), seed = 1)
 summary(fit)
 
 # Conditional mean imputation with jackknife standard errors
-imp <- bcm_impute(sim$data, vars, sim$data_ice, k0_prior = k0_normal(0, 1))
+imp <- bcm_impute(sim$data, vars, sim$data_ice, k0_prior = prior_normal(0, 1))
 imp
 ```
 

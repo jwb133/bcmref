@@ -3,8 +3,8 @@
 #' Estimates the treatment policy effect by imputing missing outcomes from the
 #' causal model and analysing the completed data with an ANCOVA at each visit
 #' (Nansereko et al., 2026b). The causal model is fitted by maximum a
-#' posteriori (MAP) estimation with Stan's optimiser, so the prior on `k0`
-#' still regularises the fit when post-ICE data are sparse, but the analysis
+#' posteriori (MAP) estimation with Stan's optimiser, so the priors on `k0`
+#' and `k1` still regularise the fit when post-ICE data are sparse, but the analysis
 #' relies on the causal model only for the missing outcomes: with complete
 #' data the estimate equals the ANCOVA estimate.
 #'
@@ -54,7 +54,7 @@
 #' @return An object of class `bcm_impute` with elements `estimates` (a data
 #'   frame with the estimate, SE, confidence interval and p-value at each
 #'   visit), `map` (MAP parameter estimates on the original scale, including
-#'   `k0`), `replicates` (matrix of jackknife/bootstrap estimates), `imputed`
+#'   `k0` and `k1`), `replicates` (matrix of jackknife/bootstrap estimates), `imputed`
 #'   (for conditional mean imputation, the completed data in wide format) and
 #'   the settings used.
 #' @references
@@ -66,11 +66,12 @@
 #' \donttest{
 #' sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
 #' imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
-#'                   k0_prior = k0_normal(0, 10), se = "jackknife")
+#'                   k0_prior = prior_normal(0, 10), se = "jackknife")
 #' imp
 #' }
 #' @export
-bcm_impute <- function(data, vars, data_ice = NULL, k0_prior, reference = NULL,
+bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
+                       k1_prior = prior_fixed(1), reference = NULL, times = NULL,
                        priors = bcm_priors(),
                        method = c("condmean", "mi"),
                        se = c("jackknife", "bootstrap", "none"),
@@ -78,7 +79,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior, reference = NULL,
                        cores = 1L, seed = NULL, optim_args = list(),
                        progress = interactive()) {
   if (missing(k0_prior)) {
-    stop("Please specify `k0_prior`, e.g. k0_normal(0, 10) or k0_fixed(0) (J2R).", call. = FALSE)
+    stop("Please specify `k0_prior`, e.g. prior_normal(0, 10) or prior_fixed(0) (J2R).", call. = FALSE)
   }
   method <- match.arg(method)
   if (missing(se)) se <- if (method == "mi") "bootstrap" else "jackknife"
@@ -88,25 +89,29 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior, reference = NULL,
          "or se = \"bootstrap\".", call. = FALSE)
   }
   if (!is.null(seed)) set.seed(seed)
-  if (k0_prior$type == "uniform") {
-    warning("With a uniform prior the MAP estimate of k0 is not unique if no ",
-            "post-ICE data are observed in the active arm.", call. = FALSE)
-  }
-
-  dat <- bcm_data(data, vars, data_ice, reference)
-  if (dat$n_post_ice_obs[["active"]] == 0 && k0_prior$type != "fixed") {
-    message("No post-ICE outcomes are observed in the active arm: the estimate of k0 ",
-            "is the mode of its prior.")
+  dat <- bcm_data(data, vars, data_ice, reference, times)
+  check_k_priors(k0_prior, k1_prior, dat)
+  times <- dat_times(dat, k1_prior)
+  free <- c(k0 = k0_prior$type != "fixed", k1 = k1_prior$type != "fixed")
+  if (dat$n_post_ice_obs[["active"]] == 0 && any(free)) {
+    if (any(c(k0_prior$type, k1_prior$type)[free] == "uniform")) {
+      warning("No post-ICE outcomes are observed in the active arm, so with a uniform ",
+              "prior the MAP estimate is not unique.", call. = FALSE)
+    } else {
+      message("No post-ICE outcomes are observed in the active arm: the estimate of ",
+              paste(names(free)[free], collapse = " and "), " is the mode of the prior.")
+    }
   }
   fit_map <- function(idx, init = "0") {
-    sdata <- make_stan_data(dat, idx, priors = priors, k0_prior = k0_prior)
+    sdata <- make_stan_data(dat, idx, priors = priors, k0_prior = k0_prior,
+                            k1_prior = k1_prior)
     map_fit(sdata, init, optim_args)
   }
   one_estimate <- function(idx, init, rng_seed) {
     if (!is.null(rng_seed)) set.seed(rng_seed)
     par <- fit_map(idx, init)
     if (is.null(par)) return(NULL)
-    est <- impute_and_analyse(dat, idx, par, method, n_imp)
+    est <- impute_and_analyse(dat, idx, par, method, n_imp, times)
     list(est = est$est, par = par, completed = est$completed)
   }
 
@@ -168,7 +173,8 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior, reference = NULL,
     imputed = if (method == "condmean") full$completed else NULL,
     method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
     n_imp = if (method == "mi") n_imp else NULL, conf_level = conf_level,
-    data = dat, k0_prior = k0_prior, priors = priors, call = match.call()
+    data = dat, times = times, k0_prior = k0_prior, k1_prior = k1_prior,
+    priors = priors, call = match.call()
   ), class = "bcm_impute")
 }
 
@@ -193,6 +199,7 @@ map_fit <- function(sdata, init = "0", optim_args = list(), tries = 3) {
                         L_Omega = p$L_Omega, tau = as.array(p$tau))
       if (sdata$P > 0) init_list$alpha <- matrix(p$alpha, sdata$P, sdata$K)
       if (sdata$k0_fixed == 0) init_list$k0_par <- as.array(p$k0)
+      if (sdata$k1_fixed == 0) init_list$k1_par <- as.array(p$k1)
       p$unconstrained_init <- init_list
       p$alpha <- if (sdata$P > 0) matrix(p$alpha, sdata$P, sdata$K) else matrix(0, 0, sdata$K)
       p$Sigma <- matrix(p$Sigma, sdata$K, sdata$K)
@@ -204,7 +211,7 @@ map_fit <- function(sdata, init = "0", optim_args = list(), tries = 3) {
 }
 
 # Mean matrix (n x K) of outcomes under the causal model, standardised scale
-bcm_means <- function(par, X, trt, D) {
+bcm_means <- function(par, X, trt, D, times = seq_along(par$mu_c)) {
   n <- length(trt); K <- length(par$mu_c)
   M <- matrix(par$mu_c, n, K, byrow = TRUE)
   if (ncol(X) > 0) M <- M + X %*% matrix(par$alpha, ncol(X), K)
@@ -212,7 +219,10 @@ bcm_means <- function(par, X, trt, D) {
   for (i in which(trt == 1)) {
     d <- D[i]
     if (d > 0) M[i, seq_len(d)] <- M[i, seq_len(d)] + delta[seq_len(d)]
-    if (d > 0 && d < K) M[i, (d + 1):K] <- M[i, (d + 1):K] + par$k0 * delta[d]
+    if (d > 0 && d < K) {
+      post <- (d + 1):K
+      M[i, post] <- M[i, post] + par$k0 * par$k1^(times[post] - times[d]) * delta[d]
+    }
   }
   M
 }
@@ -247,11 +257,11 @@ impute_outcomes <- function(Y, M, Sigma, random = FALSE) {
 
 # Impute and analyse one (possibly resampled) dataset; returns the ANCOVA
 # treatment estimates at each visit on the original scale
-impute_and_analyse <- function(dat, idx, par, method, n_imp) {
+impute_and_analyse <- function(dat, idx, par, method, n_imp, times = seq_len(dat$K)) {
   Y <- (dat$Y[idx, , drop = FALSE] - dat$y_center) / dat$y_scale
   X <- dat$X[idx, , drop = FALSE]
   trt <- dat$trt[idx]
-  M <- bcm_means(par, X, trt, dat$D[idx])
+  M <- bcm_means(par, X, trt, dat$D[idx], times)
   design <- cbind(1, trt, X)
   qrX <- qr(design)
   if (qrX$rank < ncol(design)) stop("Rank-deficient analysis model.", call. = FALSE)
@@ -294,6 +304,7 @@ map_original_scale <- function(par, dat) {
   s <- dat$y_scale; m <- dat$y_center
   out <- list(
     k0 = par$k0,
+    k1 = par$k1,
     mu_c = stats::setNames(par$mu_c * s + m, dat$visits),
     mu_a = stats::setNames(par$mu_a * s + m, dat$visits),
     hyp_effect = stats::setNames((par$mu_a - par$mu_c) * s, dat$visits),
@@ -315,8 +326,10 @@ print.bcm_impute <- function(x, digits = 4, ...) {
   cat("Standard errors:", switch(x$se, jackknife = "jackknife",
                                  bootstrap = paste0("bootstrap (", x$n_boot, " samples)"),
                                  none = "none"), "\n")
-  print(x$k0_prior)
-  cat(sprintf("MAP estimate of k0: %.4g\n\n", x$map$k0))
+  print_k_priors(x$k0_prior, x$k1_prior)
+  if (x$k0_prior$type != "fixed") cat(sprintf("MAP estimate of k0: %.4g\n", x$map$k0))
+  if (x$k1_prior$type != "fixed") cat(sprintf("MAP estimate of k1: %.4g\n", x$map$k1))
+  cat("\n")
   e <- x$estimates
   e[-1] <- lapply(e[-1], function(z) signif(z, digits))
   print(e, row.names = FALSE)

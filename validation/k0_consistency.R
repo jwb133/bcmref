@@ -17,7 +17,7 @@ fit_k0 <- function(pmiss, pspor, seed) {
   s <- simulate_bcm_data(n_per_arm = 20000, k0 = 0.5, p_post_ice_missing = pmiss,
                          p_missing = pspor, seed = seed, n_truth = 0)
   suppressMessages(bcm_impute(s$data, s$vars, s$data_ice,
-                              k0_prior = k0_normal(0, 10), se = "none"))$map$k0
+                              k0_prior = prior_normal(0, 10), se = "none"))$map$k0
 }
 
 cat("1/2. Single large datasets (true k0 = 0.5)\n")
@@ -35,7 +35,7 @@ cat("\n4. Optimiser settings (90% post-ICE missing, seed 2)\n")
 s <- simulate_bcm_data(n_per_arm = 20000, k0 = 0.5, p_post_ice_missing = 0.9,
                        p_missing = 0, seed = 2, n_truth = 0)
 dat <- bcm_data(s$data, s$vars, s$data_ice)
-sd <- bcmref:::make_stan_data(dat, priors = bcm_priors(), k0_prior = k0_normal(0, 10))
+sd <- bcmref:::make_stan_data(dat, priors = bcm_priors(), k0_prior = prior_normal(0, 10))
 run <- function(...) {
   o <- suppressWarnings(rstan::optimizing(bcmref:::stanmodels$bcm, data = sd,
                                           as_vector = FALSE, init = "0", ...))

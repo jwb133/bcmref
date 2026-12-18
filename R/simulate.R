@@ -14,6 +14,8 @@
 #' @param rho Correlation parameter: the correlation between visits at times
 #'   \eqn{t_i} and \eqn{t_j} is `rho^(abs(t_i - t_j) / 4)`.
 #' @param k0 True maintained effect parameter.
+#' @param k1 True decay parameter (per unit of `times`); 1 means the
+#'   maintained effect is constant.
 #' @param ice_intercept Intercept of the logistic models for discontinuation
 #'   (-13 gives about 50% (active) and 60% (control) discontinuation, -15
 #'   gives about 15% and 25%).
@@ -34,9 +36,9 @@
 #'   except the last (so the first visit is always on treatment). In the
 #'   control arm, outcomes after discontinuation have the same distribution as
 #'   before it. In the active arm, outcomes after discontinuation at visit
-#'   \eqn{j} follow the causal model: mean \eqn{\mu_{c,u} + k_0(\mu_{a,j} -
-#'   \mu_{c,j})} at later visits \eqn{u}, with the same conditional
-#'   distribution given earlier outcomes as on treatment.
+#'   \eqn{j} follow the causal model: mean \eqn{\mu_{c,u} + k_0 k_1^{t_u -
+#'   t_j}(\mu_{a,j} - \mu_{c,j})} at later visits \eqn{u}, with the same
+#'   conditional distribution given earlier outcomes as on treatment.
 #'
 #'   Discontinuation depends on the outcome at the previous visit whether or
 #'   not that outcome is observed. With `p_missing > 0` the data are
@@ -59,7 +61,7 @@ simulate_bcm_data <- function(n_per_arm = 200,
                               mu_c = c(7.92, 7.82, 7.80, 7.80, 7.78, 7.78),
                               mu_a = c(7.92, 7.55, 7.20, 7.10, 7.05, 7.05),
                               sd = sqrt(c(0.48, 0.8, 1.1, 1.4, 1.23, 1.48)),
-                              rho = 0.8, k0 = 0,
+                              rho = 0.8, k0 = 0, k1 = 1,
                               ice_intercept = -13,
                               ice_coef = list(
                                 active = cbind(base = c(0.30, 0.10, 0.05, 0.00),
@@ -71,7 +73,7 @@ simulate_bcm_data <- function(n_per_arm = 200,
   if (!is.null(seed)) set.seed(seed)
   J <- length(times)
   K <- J - 1L
-  stopifnot(K >= 1, length(mu_c) == J, length(mu_a) == J, length(sd) == J,
+  stopifnot(K >= 1, k1 >= 0, all(diff(times) > 0), length(mu_c) == J, length(mu_a) == J, length(sd) == J,
             nrow(ice_coef$active) == K - 1, nrow(ice_coef$reference) == K - 1)
   Sigma <- outer(seq_len(J), seq_len(J), function(i, j) rho^(abs(times[i] - times[j]) / 4)) *
     outer(sd, sd)
@@ -96,7 +98,8 @@ simulate_bcm_data <- function(n_per_arm = 200,
       for (i in which(D < K)) {
         post <- (D[i] + 1):K
         # same deviation from the on-treatment mean, shifted mean (causal model)
-        Y[i, post + 1] <- Y[i, post + 1] - mu_a[post + 1] + mu_c[post + 1] + k0 * delta[D[i]]
+        Y[i, post + 1] <- Y[i, post + 1] - mu_a[post + 1] + mu_c[post + 1] +
+          k0 * k1^(times[post + 1] - times[D[i] + 1]) * delta[D[i]]
       }
     }
     list(Y = Y, D = D)
@@ -132,7 +135,9 @@ simulate_bcm_data <- function(n_per_arm = 200,
     pi <- tabulate(big$D, K) / n_truth
     delta <- mu_a[-1] - mu_c[-1]
     true_effect <- vapply(seq_len(K), function(u) {
-      sum(pi[u:K]) * delta[u] + if (u > 1) k0 * sum(pi[1:(u - 1)] * delta[1:(u - 1)]) else 0
+      j <- seq_len(u - 1)
+      sum(pi[u:K]) * delta[u] +
+        k0 * sum(pi[j] * delta[j] * k1^(times[u + 1] - times[j + 1]))
     }, numeric(1))
     names(true_effect) <- times[-1]
   }
@@ -144,7 +149,7 @@ simulate_bcm_data <- function(n_per_arm = 200,
                     group = "group", covariates = "baseline"),
     complete = to_long(Y[, -1, drop = FALSE]),
     true_effect = true_effect,
-    params = list(times = times, mu_c = mu_c, mu_a = mu_a, Sigma = Sigma, k0 = k0,
+    params = list(times = times, mu_c = mu_c, mu_a = mu_a, Sigma = Sigma, k0 = k0, k1 = k1,
                   D = D)
   )
 }
