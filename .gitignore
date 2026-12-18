@@ -1,0 +1,9 @@
+src/stanExports_*
+src/*.o
+src/*.so
+src/*.dll
+.Rproj.user
+.Rhistory
+*.tar.gz
+bcmref.Rcheck/
+inst/doc

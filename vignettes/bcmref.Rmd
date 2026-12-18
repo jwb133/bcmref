@@ -1,0 +1,163 @@
+---
+title: "Getting started with bcmref"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with bcmref}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+`bcmref` estimates **treatment policy** effects in randomised trials with a
+continuous outcome measured at several visits, when some patients have an
+intercurrent event (ICE) such as discontinuation of randomised treatment. It
+implements the reference-based **Bayesian causal model** (BCM): the causal
+model of White, Royes and Best (2020) with a prior on the *maintained effect*
+parameter $k_0$ (Nansereko et al., 2026a), extended to use post-ICE outcomes
+when they are observed (Nansereko et al., 2026b).
+
+```{r}
+library(bcmref)
+```
+
+## The causal model
+
+Let $\mu_{a,j}$ and $\mu_{c,j}$ be the mean outcomes at visit $j$ if all
+patients stayed on active and control treatment, respectively. For an
+active-arm patient whose last visit on treatment is $D = j$, the mean outcome
+at a later visit $u > j$ is assumed to be
+
+$$\mu_{c,u} + k_0 (\mu_{a,j} - \mu_{c,j}),$$
+
+so a proportion $k_0$ of the treatment effect reached at the ICE is
+maintained afterwards. $k_0 = 0$ is jump to reference (J2R) and $k_0 = 1$ is
+copy increments in reference (CIR). Rather than fixing $k_0$, the BCM places a
+prior on it. Post-ICE outcomes observed in the active arm update this prior.
+Outcomes that are missing for any other reason (e.g. a missed visit before
+the ICE) are handled under missing at random (MAR).
+
+## Data
+
+The data should be in long format, with one row per patient and
+post-baseline visit. Rows for missing outcomes can be present (with `NA`) or
+absent. ICE times are given in a separate data frame with the **first visit
+after the ICE** for each patient who had one. Here we simulate a trial like
+the one in the papers' simulation studies. Half the patients who discontinue
+have no outcomes after discontinuation, and 5% of other outcomes are missing
+at random:
+
+```{r}
+sim <- simulate_bcm_data(n_per_arm = 150, k0 = 0.5, p_post_ice_missing = 0.5,
+                         p_missing = 0.05, seed = 2026)
+head(sim$data)
+head(sim$data_ice)
+vars <- bcm_vars(id = "id", visit = "visit", outcome = "outcome",
+                 group = "group", covariates = "baseline")
+bcm_data(sim$data, vars, sim$data_ice, reference = "control")
+```
+
+The true treatment policy effects at each visit are:
+
+```{r}
+round(sim$true_effect, 3)
+```
+
+## Fully Bayesian causal model
+
+`bcm()` fits the model with Stan. The prior for $k_0$ must always be given
+explicitly. Here a weakly informative prior is used, because post-ICE data are
+available:
+
+```{r, message = FALSE}
+fit <- bcm(sim$data, vars, sim$data_ice, reference = "control",
+           k0_prior = k0_normal(0, 1),
+           chains = 2, iter = 1000, seed = 1)
+summary(fit)
+```
+
+`fit$draws` contains posterior draws of the treatment policy and hypothetical
+effects at each visit, $k_0$, the ICE timing probabilities and the model
+parameters, all on the original outcome scale.
+
+## Imputation-based estimation
+
+`bcm_impute()` uses the causal model only to impute missing outcomes. It
+fits the model by maximum a posteriori (MAP) estimation and imputes each
+missing outcome by its conditional mean (`method = "condmean"`) or by random
+draws (`method = "mi"`). The completed data are then analysed with an
+ANCOVA at each visit. Standard errors come from the jackknife or the
+bootstrap, not Rubin's rules. With complete data, the estimate is exactly the
+ANCOVA estimate.
+
+```{r}
+imp <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
+                  k0_prior = k0_normal(0, 1),
+                  method = "condmean", se = "jackknife")
+imp
+```
+
+Bootstrap standard errors (`se = "bootstrap"`, with `n_boot` resamples
+stratified by arm) are also available, and are required with multiple
+imputation. Use `cores` to run the refits in parallel.
+
+## Priors for k0 and sensitivity analysis
+
+Available priors are `k0_normal()` (optionally truncated), `k0_beta()`,
+`k0_uniform()`, `k0_triangular()` and `k0_fixed()`.
+
+When **no** post-ICE outcomes are observed in the active arm, the data say
+nothing about $k_0$, so its posterior is its prior. The prior then controls
+how much uncertainty about the reference-based assumption the inference
+reflects. In that case `bcm_k0_sensitivity()` recomputes the treatment policy
+effect for any number of priors from a single fit, without refitting:
+
+```{r, message = FALSE}
+sim0 <- simulate_bcm_data(n_per_arm = 150, k0 = 0, p_post_ice_missing = 1,
+                          seed = 7)
+fit0 <- bcm(sim0$data, vars, sim0$data_ice, k0_prior = k0_fixed(0),
+            chains = 2, iter = 1000, seed = 1)
+bcm_k0_sensitivity(fit0, list(
+  "J2R (k0 = 0)"  = k0_fixed(0),
+  "N(0, 0.25^2)"  = k0_normal(0, 0.25),
+  "N(0, 0.5^2)"   = k0_normal(0, 0.5),
+  "N(0.5, 0.5^2)" = k0_normal(0.5, 0.5),
+  "CIR (k0 = 1)"  = k0_fixed(1),
+  "Beta(1, 1)"    = k0_beta(1, 1)
+), seed = 1)
+```
+
+## Assumptions
+
+* Outcomes are multivariate normal with an unstructured covariance matrix
+  that is common to both arms and does not change after the ICE. This is the
+  assumption $\beta_j(j) = \beta_j(j_{\max})$ in the papers.
+* Covariate effects (e.g. of the baseline outcome) are visit-specific and
+  common to both arms.
+* In the control arm, outcomes after the ICE have the same distribution as
+  before it.
+* Missing outcomes are MAR given the observed outcomes, covariates, arm and
+  ICE time. Whether a patient had an ICE, and when, must be known for every
+  patient.
+
+## References
+
+Nansereko B, Wolbers M, Carpenter J, Bartlett JW (2026a). Bayesian analysis of
+the causal reference-based model for missing data in clinical trials.
+*Journal of Biopharmaceutical Statistics*. doi:10.1080/10543406.2026.2654639
+
+Nansereko B, Wolbers M, Carpenter JR, Bartlett JW (2026b). Bayesian analysis
+of the causal reference-based model for missing data in clinical trials
+accommodating partially observed post-intercurrent event data.
+arXiv:2603.27010.
+
+White IR, Royes J, Best N (2020). A causal modelling framework for
+reference-based imputation and tipping point analysis in clinical trials with
+quantitative outcome. *Journal of Biopharmaceutical Statistics*
+30(2):334-350.
+
+Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
+Standard and reference-based conditional mean imputation. *Pharmaceutical
+Statistics* 21(6):1246-1257.

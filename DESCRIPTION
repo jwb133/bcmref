@@ -1,0 +1,50 @@
+Package: bcmref
+Title: Reference-Based Bayesian Causal Models for Treatment Policy Estimands
+Version: 0.1.0.9000
+Authors@R: 
+    person("First", "Last", , "first.last@example.com", role = c("aut", "cre"))
+Description: Estimation of treatment policy estimands in randomised trials
+    with intercurrent events (ICEs) such as treatment discontinuation, using
+    the reference-based causal model of White, Royes and Best (2020)
+    <doi:10.1080/10543406.2019.1684308> with a prior distribution on the
+    maintained treatment effect parameter k0. Implements the fully Bayesian
+    causal model (Nansereko, Wolbers, Carpenter and Bartlett, 2026
+    <doi:10.1080/10543406.2026.2654639>) and its extension to partially
+    observed post-ICE data, together with imputation-based estimators
+    (conditional mean imputation with jackknife or bootstrap inference, and
+    multiple imputation with bootstrap inference) based on maximum a posteriori
+    estimates of the causal model (Nansereko et al., 2026
+    <doi:10.48550/arXiv.2603.27010>). Missing outcomes at any post-baseline
+    visit, before or after the ICE, are handled under missing at random.
+License: GPL (>= 3)
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.1
+Biarch: true
+Depends: 
+    R (>= 4.0.0)
+Imports: 
+    Rcpp (>= 0.12.0),
+    RcppParallel (>= 5.0.1),
+    methods,
+    rstan (>= 2.26.0),
+    rstantools (>= 2.4.0),
+    posterior,
+    stats,
+    parallel,
+    utils
+Suggests:
+    testthat (>= 3.0.0),
+    MASS,
+    knitr,
+    rmarkdown
+LinkingTo: 
+    BH (>= 1.66.0),
+    Rcpp (>= 0.12.0),
+    RcppEigen (>= 0.3.3.3.0),
+    RcppParallel (>= 5.0.1),
+    StanHeaders (>= 2.26.0),
+    rstan (>= 2.26.0)
+SystemRequirements: GNU make
+Config/testthat/edition: 3
+VignetteBuilder: knitr

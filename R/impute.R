@@ -1,0 +1,329 @@
+#' Imputation-based estimation using the Bayesian causal model
+#'
+#' Estimates the treatment policy effect by imputing missing outcomes from the
+#' causal model and analysing the completed data with an ANCOVA at each visit
+#' (Nansereko et al., 2026b). The causal model is fitted by maximum a
+#' posteriori (MAP) estimation with Stan's optimiser, so the prior on `k0`
+#' still regularises the fit when post-ICE data are sparse, but the analysis
+#' relies on the causal model only for the missing outcomes: with complete
+#' data the estimate equals the ANCOVA estimate.
+#'
+#' @inheritParams bcm
+#' @param method `"condmean"` (conditional mean imputation, the default) or
+#'   `"mi"` (multiple imputation from the causal model, using the MAP
+#'   parameter estimates).
+#' @param se `"jackknife"` (default for conditional mean imputation; not
+#'   available with `"mi"`), `"bootstrap"` or `"none"`.
+#' @param n_boot Number of bootstrap samples (stratified by group).
+#' @param n_imp Number of imputations per (bootstrap) dataset when
+#'   `method = "mi"`.
+#' @param conf_level Confidence level for the intervals.
+#' @param cores Number of cores for the jackknife/bootstrap refits (uses
+#'   [parallel::mclapply()], so parallelism is not available on Windows).
+#' @param seed Random seed (bootstrap resampling and imputation draws).
+#'   Results do not depend on `cores`.
+#' @param optim_args List of further arguments passed to
+#'   [rstan::optimizing()], e.g. `list(iter = 5000)`.
+#' @param progress Logical; show a progress bar for the jackknife/bootstrap.
+#'
+#' @details
+#' **Imputation model.** As in [bcm()], outcomes are multivariate normal with
+#' covariance \eqn{\Sigma}; the means follow the causal model given the time
+#' of the ICE. Each subject's missing outcomes (before or after the ICE) are
+#' imputed from their conditional distribution given the subject's observed
+#' outcomes, covariates, group and ICE time, evaluated at the MAP estimates.
+#' Missing outcomes in the reference arm and in active-arm subjects before
+#' their ICE are therefore imputed under missing at random.
+#'
+#' **Analysis model.** At each visit, the completed outcome is regressed on
+#' treatment group and the covariates; the coefficient of treatment is the
+#' estimate. With multiple imputation the estimates are averaged over the
+#' imputations.
+#'
+#' **Inference.** Rubin's rules are not used, because the imputation and
+#' analysis models are uncongenial. Instead the whole procedure (MAP fit,
+#' imputation, analysis) is repeated on jackknife (leave-one-subject-out) or
+#' bootstrap samples. The point estimate is always from the original data.
+#' Confidence intervals are normal-based (estimate \eqn{\pm z \times SE});
+#' percentile intervals are also returned for the bootstrap.
+#'
+#' Refits start from the MAP estimates of the original data. A refit that
+#' fails to converge is retried from a random start; replicates that still
+#' fail are dropped with a warning.
+#'
+#' @return An object of class `bcm_impute` with elements `estimates` (a data
+#'   frame with the estimate, SE, confidence interval and p-value at each
+#'   visit), `map` (MAP parameter estimates on the original scale, including
+#'   `k0`), `replicates` (matrix of jackknife/bootstrap estimates), `imputed`
+#'   (for conditional mean imputation, the completed data in wide format) and
+#'   the settings used.
+#' @references
+#' Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
+#' Standard and reference-based conditional mean imputation.
+#' *Pharmaceutical Statistics* 21(6):1246-1257.
+#' @seealso [bcm()]
+#' @examples
+#' \donttest{
+#' sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
+#' imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
+#'                   k0_prior = k0_normal(0, 10), se = "jackknife")
+#' imp
+#' }
+#' @export
+bcm_impute <- function(data, vars, data_ice = NULL, k0_prior, reference = NULL,
+                       priors = bcm_priors(),
+                       method = c("condmean", "mi"),
+                       se = c("jackknife", "bootstrap", "none"),
+                       n_boot = 200, n_imp = 50, conf_level = 0.95,
+                       cores = 1L, seed = NULL, optim_args = list(),
+                       progress = interactive()) {
+  if (missing(k0_prior)) {
+    stop("Please specify `k0_prior`, e.g. k0_normal(0, 10) or k0_fixed(0) (J2R).", call. = FALSE)
+  }
+  method <- match.arg(method)
+  if (missing(se)) se <- if (method == "mi") "bootstrap" else "jackknife"
+  se <- match.arg(se)
+  if (method == "mi" && se == "jackknife") {
+    stop("The jackknife requires a deterministic estimator: use method = \"condmean\" ",
+         "or se = \"bootstrap\".", call. = FALSE)
+  }
+  if (!is.null(seed)) set.seed(seed)
+  if (k0_prior$type == "uniform") {
+    warning("With a uniform prior the MAP estimate of k0 is not unique if no ",
+            "post-ICE data are observed in the active arm.", call. = FALSE)
+  }
+
+  dat <- bcm_data(data, vars, data_ice, reference)
+  if (dat$n_post_ice_obs[["active"]] == 0 && k0_prior$type != "fixed") {
+    message("No post-ICE outcomes are observed in the active arm: the estimate of k0 ",
+            "is the mode of its prior.")
+  }
+  fit_map <- function(idx, init = "0") {
+    sdata <- make_stan_data(dat, idx, priors = priors, k0_prior = k0_prior)
+    map_fit(sdata, init, optim_args)
+  }
+  one_estimate <- function(idx, init, rng_seed) {
+    if (!is.null(rng_seed)) set.seed(rng_seed)
+    par <- fit_map(idx, init)
+    if (is.null(par)) return(NULL)
+    est <- impute_and_analyse(dat, idx, par, method, n_imp)
+    list(est = est$est, par = par, completed = est$completed)
+  }
+
+  # original data
+  seeds <- sample.int(.Machine$integer.max, 1 + if (se == "bootstrap") n_boot else 0)
+  full <- one_estimate(seq_len(dat$n), init = "0", rng_seed = seeds[1])
+  if (is.null(full)) stop("MAP estimation failed for the original data.", call. = FALSE)
+  init <- full$par$unconstrained_init
+
+  # replicates
+  reps <- NULL
+  if (se != "none") {
+    if (se == "jackknife") {
+      idx_list <- lapply(seq_len(dat$n), function(i) seq_len(dat$n)[-i])
+      rep_seeds <- rep(list(NULL), dat$n)
+    } else {
+      strata <- split(seq_len(dat$n), dat$trt)
+      idx_list <- lapply(seq_len(n_boot), function(b) {
+        unlist(lapply(strata, function(s) s[sample.int(length(s), replace = TRUE)]), use.names = FALSE)
+      })
+      rep_seeds <- as.list(seeds[-1])
+    }
+    reps <- run_replicates(idx_list, rep_seeds, function(idx, s) {
+      r <- one_estimate(idx, init, s)
+      if (is.null(r)) NULL else r$est
+    }, cores = cores, progress = progress)
+  }
+
+  est <- full$est
+  z <- stats::qnorm(1 - (1 - conf_level) / 2)
+  out <- data.frame(visit = dat$visits, estimate = est)
+  if (!is.null(reps)) {
+    ok <- stats::complete.cases(reps)
+    if (any(!ok)) {
+      warning(sum(!ok), " of ", nrow(reps), " ", se, " replicates failed and were dropped.",
+              call. = FALSE)
+    }
+    reps <- reps[ok, , drop = FALSE]
+    if (se == "jackknife") {
+      nj <- nrow(reps)
+      se_est <- sqrt((nj - 1) / nj * colSums(sweep(reps, 2, colMeans(reps))^2))
+    } else {
+      se_est <- apply(reps, 2, stats::sd)
+      out$lower_pct <- apply(reps, 2, stats::quantile, (1 - conf_level) / 2, names = FALSE)
+      out$upper_pct <- apply(reps, 2, stats::quantile, 1 - (1 - conf_level) / 2, names = FALSE)
+    }
+    out$se <- se_est
+    out$lower <- est - z * se_est
+    out$upper <- est + z * se_est
+    out$p_value <- 2 * stats::pnorm(-abs(est / se_est))
+    out <- out[, c("visit", "estimate", "se", "lower", "upper", "p_value",
+                   intersect(c("lower_pct", "upper_pct"), names(out)))]
+  }
+
+  structure(list(
+    estimates = out,
+    map = map_original_scale(full$par, dat),
+    replicates = reps,
+    imputed = if (method == "condmean") full$completed else NULL,
+    method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
+    n_imp = if (method == "mi") n_imp else NULL, conf_level = conf_level,
+    data = dat, k0_prior = k0_prior, priors = priors, call = match.call()
+  ), class = "bcm_impute")
+}
+
+# MAP estimation via rstan::optimizing; returns parameters on the standardised
+# scale, or NULL on failure
+map_fit <- function(sdata, init = "0", optim_args = list(), tries = 3) {
+  for (attempt in seq_len(tries)) {
+    args <- utils::modifyList(
+      list(object = stanmodels$bcm, data = sdata, init = init,
+           as_vector = FALSE, algorithm = "LBFGS", iter = 5000, hessian = FALSE,
+           tol_rel_obj = 10, tol_rel_grad = 1e3,
+           verbose = FALSE, refresh = 0),
+      optim_args)
+    r <- tryCatch({
+      res <- NULL
+      utils::capture.output(res <- suppressWarnings(do.call(rstan::optimizing, args)))
+      res
+    }, error = function(e) NULL)
+    if (!is.null(r) && isTRUE(r$return_code == 0)) {
+      p <- r$par
+      init_list <- list(mu_c = as.array(p$mu_c), mu_a = as.array(p$mu_a),
+                        L_Omega = p$L_Omega, tau = as.array(p$tau))
+      if (sdata$P > 0) init_list$alpha <- matrix(p$alpha, sdata$P, sdata$K)
+      if (sdata$k0_fixed == 0) init_list$k0_par <- as.array(p$k0)
+      p$unconstrained_init <- init_list
+      p$alpha <- if (sdata$P > 0) matrix(p$alpha, sdata$P, sdata$K) else matrix(0, 0, sdata$K)
+      p$Sigma <- matrix(p$Sigma, sdata$K, sdata$K)
+      return(p)
+    }
+    init <- "random"
+  }
+  NULL
+}
+
+# Mean matrix (n x K) of outcomes under the causal model, standardised scale
+bcm_means <- function(par, X, trt, D) {
+  n <- length(trt); K <- length(par$mu_c)
+  M <- matrix(par$mu_c, n, K, byrow = TRUE)
+  if (ncol(X) > 0) M <- M + X %*% matrix(par$alpha, ncol(X), K)
+  delta <- par$mu_a - par$mu_c
+  for (i in which(trt == 1)) {
+    d <- D[i]
+    if (d > 0) M[i, seq_len(d)] <- M[i, seq_len(d)] + delta[seq_len(d)]
+    if (d > 0 && d < K) M[i, (d + 1):K] <- M[i, (d + 1):K] + par$k0 * delta[d]
+  }
+  M
+}
+
+# Impute missing outcomes (conditional mean or one random draw), standardised
+# scale. Subjects are processed in groups with the same observation pattern.
+impute_outcomes <- function(Y, M, Sigma, random = FALSE) {
+  obs <- !is.na(Y)
+  key <- as.vector(obs %*% 2^(seq_len(ncol(Y)) - 1))
+  Yc <- Y
+  for (k in unique(key[rowSums(!obs) > 0])) {
+    rows <- which(key == k)
+    o <- obs[rows[1], ]
+    m <- !o
+    if (any(o)) {
+      B <- Sigma[m, o, drop = FALSE] %*% solve(Sigma[o, o, drop = FALSE])
+      mu <- M[rows, m, drop = FALSE] +
+        (Y[rows, o, drop = FALSE] - M[rows, o, drop = FALSE]) %*% t(B)
+      V <- Sigma[m, m, drop = FALSE] - B %*% Sigma[o, m, drop = FALSE]
+    } else {
+      mu <- M[rows, m, drop = FALSE]
+      V <- Sigma
+    }
+    if (random) {
+      R <- chol((V + t(V)) / 2)
+      mu <- mu + matrix(stats::rnorm(length(mu)), nrow(mu)) %*% R
+    }
+    Yc[rows, m] <- mu
+  }
+  Yc
+}
+
+# Impute and analyse one (possibly resampled) dataset; returns the ANCOVA
+# treatment estimates at each visit on the original scale
+impute_and_analyse <- function(dat, idx, par, method, n_imp) {
+  Y <- (dat$Y[idx, , drop = FALSE] - dat$y_center) / dat$y_scale
+  X <- dat$X[idx, , drop = FALSE]
+  trt <- dat$trt[idx]
+  M <- bcm_means(par, X, trt, dat$D[idx])
+  design <- cbind(1, trt, X)
+  qrX <- qr(design)
+  if (qrX$rank < ncol(design)) stop("Rank-deficient analysis model.", call. = FALSE)
+  coef_trt <- function(Yc) qr.coef(qrX, Yc)[2, ] * dat$y_scale
+  if (method == "condmean") {
+    Yc <- impute_outcomes(Y, M, par$Sigma, random = FALSE)
+    est <- coef_trt(Yc)
+    completed <- Yc * dat$y_scale + dat$y_center
+  } else {
+    est <- rowMeans(vapply(seq_len(n_imp), function(m) {
+      coef_trt(impute_outcomes(Y, M, par$Sigma, random = TRUE))
+    }, numeric(dat$K)))
+    completed <- NULL
+  }
+  list(est = unname(est), completed = completed)
+}
+
+run_replicates <- function(idx_list, seeds, fun, cores = 1L, progress = FALSE) {
+  B <- length(idx_list)
+  wrap <- function(b) {
+    r <- tryCatch(fun(idx_list[[b]], seeds[[b]]), error = function(e) NULL)
+    if (is.null(r)) NA_real_ else r
+  }
+  if (cores > 1L && .Platform$OS.type != "windows") {
+    res <- parallel::mclapply(seq_len(B), wrap, mc.cores = cores, mc.set.seed = FALSE)
+  } else {
+    res <- vector("list", B)
+    pb <- if (progress) utils::txtProgressBar(0, B, style = 3) else NULL
+    for (b in seq_len(B)) {
+      res[[b]] <- wrap(b)
+      if (!is.null(pb)) utils::setTxtProgressBar(pb, b)
+    }
+    if (!is.null(pb)) close(pb)
+  }
+  K <- max(lengths(res))
+  do.call(rbind, lapply(res, function(r) if (length(r) == K) r else rep(NA_real_, K)))
+}
+
+map_original_scale <- function(par, dat) {
+  s <- dat$y_scale; m <- dat$y_center
+  out <- list(
+    k0 = par$k0,
+    mu_c = stats::setNames(par$mu_c * s + m, dat$visits),
+    mu_a = stats::setNames(par$mu_a * s + m, dat$visits),
+    hyp_effect = stats::setNames((par$mu_a - par$mu_c) * s, dat$visits),
+    Sigma = matrix(par$Sigma * s^2, dat$K, dimnames = list(dat$visits, dat$visits))
+  )
+  if (ncol(dat$X) > 0) {
+    out$alpha <- matrix(par$alpha, ncol(dat$X), dat$K,
+                        dimnames = list(colnames(dat$X), dat$visits)) * s / dat$x_scale
+  }
+  out
+}
+
+#' @export
+print.bcm_impute <- function(x, digits = 4, ...) {
+  cat("Imputation-based estimation with the Bayesian causal model\n")
+  cat("Contrast:", x$data$groups[["active"]], "-", x$data$groups[["reference"]], "\n")
+  cat("Imputation:", if (x$method == "condmean") "conditional mean" else
+        paste0("multiple (", x$n_imp, " imputations)"), "\n")
+  cat("Standard errors:", switch(x$se, jackknife = "jackknife",
+                                 bootstrap = paste0("bootstrap (", x$n_boot, " samples)"),
+                                 none = "none"), "\n")
+  print(x$k0_prior)
+  cat(sprintf("MAP estimate of k0: %.4g\n\n", x$map$k0))
+  e <- x$estimates
+  e[-1] <- lapply(e[-1], function(z) signif(z, digits))
+  print(e, row.names = FALSE)
+  invisible(x)
+}
+
+#' @export
+summary.bcm_impute <- function(object, ...) {
+  object$estimates
+}
