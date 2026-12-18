@@ -1,66 +1,80 @@
-#' Prior distributions for the maintained treatment effect parameter k0
+#' Prior distributions for the maintained effect parameters k0 and k1
 #'
-#' Under the causal model of White et al. (2020), the treatment effect at
-#' visits after an intercurrent event (ICE) at visit \eqn{j} equals `k0`
-#' times the treatment effect at visit \eqn{j}. `k0 = 0` corresponds to jump
-#' to reference (J2R) and `k0 = 1` to copy increments in reference (CIR).
-#' These functions specify the prior for `k0`.
+#' Under the causal model of White et al. (2020), the treatment effect at a
+#' visit at time \eqn{t_u} after an intercurrent event (ICE) whose last
+#' on-treatment visit was at time \eqn{t_j} equals
+#' \eqn{k_0 k_1^{t_u - t_j}} times the treatment effect at the last
+#' on-treatment visit. `k0` is the proportion of the effect maintained
+#' immediately after the ICE, and `k1` is the rate at which it decays per
+#' unit of time. With `k1 = 1` the maintained effect is constant: `k0 = 0`
+#' gives jump to reference (J2R) and `k0 = 1` gives copy increments in
+#' reference (CIR). With `k0 = 1` and `k1 < 1` the effect decays gradually
+#' from its value at the ICE. These functions specify priors for `k0` and
+#' `k1`.
 #'
 #' @param mean,sd Mean and standard deviation of a normal prior.
-#' @param lower,upper Bounds of the support. For `k0_normal()` these give a
-#'   truncated normal prior.
+#' @param lower,upper Bounds of the support. For `prior_normal()` these give
+#'   a truncated normal prior.
 #' @param shape1,shape2 Shape parameters of a beta prior on (0, 1).
 #' @param mode Mode of a triangular prior.
-#' @param value Known value of k0 (a point-mass prior).
+#' @param value Known value of the parameter (a point-mass prior).
 #'
 #' @details
-#' When no post-ICE outcomes are observed in the active arm, the data contain
-#' no information about `k0`, and its posterior equals its prior: the prior
-#' then fully determines how much uncertainty about the reference-based
-#' assumption is reflected in the inference. When post-ICE data are
-#' observed, they update the prior.
+#' `k1` must be non-negative, so priors for `k1` must have `lower >= 0` (for
+#' example `prior_beta()`, `prior_uniform(0, 1)` or
+#' `prior_normal(..., lower = 0)`). Because `k1` is a decay rate per unit of
+#' time, its prior depends on the units of the visit times: for example
+#' `k1 = 0.9` per week is `0.9^4 = 0.66` per 4 weeks.
 #'
-#' @return An object of class `k0_prior`.
+#' When no post-ICE outcomes are observed in the active arm, the data contain
+#' no information about `k0` or `k1`, and their posteriors equal their
+#' priors. When post-ICE data are observed, they update the priors. `k0` and
+#' `k1` can only be separated by the data if post-ICE outcomes are observed
+#' at several different times after the ICE, and even then they may be
+#' strongly correlated a posteriori, so an informative prior for at least one
+#' of them will usually be needed.
+#'
+#' @return An object of class `bcm_param_prior`.
 #' @references
 #' White IR, Royes J, Best N (2020). A causal modelling framework for
 #' reference-based imputation and tipping point analysis in clinical trials
 #' with quantitative outcome. *Journal of Biopharmaceutical Statistics*
 #' 30(2):334-350.
 #' @examples
-#' k0_normal(0, 0.5)              # centred on J2R
-#' k0_normal(0.5, 0.25, lower = 0) # truncated normal
-#' k0_beta(10, 10)
-#' k0_triangular(0, 0.25, 1)
-#' k0_fixed(1)                    # CIR
-#' @name k0_prior
+#' prior_normal(0, 0.5)              # k0 centred on J2R
+#' prior_normal(0.5, 0.25, lower = 0) # truncated normal
+#' prior_beta(10, 10)
+#' prior_triangular(0, 0.25, 1)
+#' prior_fixed(1)                    # e.g. k0 = 1 (CIR, if k1 = 1)
+#' @name param_prior
 NULL
 
-#' @rdname k0_prior
+#' @rdname param_prior
 #' @export
-k0_normal <- function(mean = 0, sd = 1, lower = -Inf, upper = Inf) {
+prior_normal <- function(mean = 0, sd = 1, lower = -Inf, upper = Inf) {
   stopifnot(is.numeric(mean), length(mean) == 1, is.finite(mean),
             is.numeric(sd), length(sd) == 1, is.finite(sd), sd > 0,
             lower < upper)
-  new_k0_prior("normal", lower, upper, c(mean, sd))
+  new_param_prior("normal", lower, upper, c(mean, sd))
 }
 
-#' @rdname k0_prior
+#' @rdname param_prior
 #' @export
-k0_beta <- function(shape1, shape2) {
+prior_beta <- function(shape1, shape2) {
   stopifnot(is.numeric(shape1), shape1 > 0, is.numeric(shape2), shape2 > 0)
-  new_k0_prior("beta", 0, 1, c(shape1, shape2))
+  new_param_prior("beta", 0, 1, c(shape1, shape2))
 }
 
-#' @rdname k0_prior
+#' @rdname param_prior
 #' @export
-k0_uniform <- function(lower = 0, upper = 1) {
+prior_uniform <- function(lower = 0, upper = 1) {
   stopifnot(is.finite(lower), is.finite(upper), lower < upper)
-  new_k0_prior("uniform", lower, upper, c(0, 0))
+  new_param_prior("uniform", lower, upper, c(0, 0))
 }
 
-#' @rdname k0_prior
+#' @rdname param_prior
 #' @export
-k0_triangular <- function(lower = 0, mode = 0.5, upper = 1) {
+prior_triangular <- function(lower = 0, mode = 0.5, upper = 1) {
   stopifnot(is.finite(lower), is.finite(upper), lower < upper,
             mode >= lower, mode <= upper)
   if (mode == lower || mode == upper) {
@@ -68,23 +82,23 @@ k0_triangular <- function(lower = 0, mode = 0.5, upper = 1) {
     eps <- 1e-8 * (upper - lower)
     mode <- min(max(mode, lower + eps), upper - eps)
   }
-  new_k0_prior("triangular", lower, upper, c(mode, 0))
+  new_param_prior("triangular", lower, upper, c(mode, 0))
 }
 
-#' @rdname k0_prior
+#' @rdname param_prior
 #' @export
-k0_fixed <- function(value) {
+prior_fixed <- function(value) {
   stopifnot(is.numeric(value), length(value) == 1, is.finite(value))
-  new_k0_prior("fixed", value, value, c(value, 0))
+  new_param_prior("fixed", value, value, c(value, 0))
 }
 
-new_k0_prior <- function(type, lower, upper, hyper) {
+new_param_prior <- function(type, lower, upper, hyper) {
   structure(list(type = type, lower = lower, upper = upper, hyper = hyper),
-            class = "k0_prior")
+            class = "bcm_param_prior")
 }
 
 #' @export
-format.k0_prior <- function(x, ...) {
+format.bcm_param_prior <- function(x, ...) {
   h <- signif(x$hyper, 4)
   switch(x$type,
     normal = {
@@ -98,35 +112,48 @@ format.k0_prior <- function(x, ...) {
     uniform = sprintf("Uniform(%s, %s)", signif(x$lower, 4), signif(x$upper, 4)),
     triangular = sprintf("Triangular(lower = %s, mode = %s, upper = %s)",
                          signif(x$lower, 4), h[1], signif(x$upper, 4)),
-    fixed = sprintf("Fixed at k0 = %s", h[1])
+    fixed = sprintf("Fixed at %s", h[1])
   )
 }
 
 #' @export
-print.k0_prior <- function(x, ...) {
-  cat("k0 prior:", format(x), "\n")
+print.bcm_param_prior <- function(x, ...) {
+  cat("Prior:", format(x), "\n")
   invisible(x)
 }
 
-k0_stan_data <- function(p) {
-  if (!inherits(p, "k0_prior")) {
-    stop("`k0_prior` must be created by k0_normal(), k0_beta(), k0_uniform(), ",
-         "k0_triangular() or k0_fixed().", call. = FALSE)
+# Check a k0 or k1 prior supplied by the user
+check_param_prior <- function(p, name = c("k0", "k1")) {
+  name <- match.arg(name)
+  if (!inherits(p, "bcm_param_prior")) {
+    stop("`", name, "_prior` must be created by prior_normal(), prior_beta(), ",
+         "prior_uniform(), prior_triangular() or prior_fixed().", call. = FALSE)
   }
-  fixed <- p$type == "fixed"
-  list(
-    k0_fixed = as.integer(fixed),
-    k0_value = if (fixed) p$hyper[1] else 0,
-    k0_prior_type = switch(p$type, normal = 1L, beta = 2L, uniform = 3L,
-                           triangular = 4L, fixed = 1L),
-    k0_lower = if (fixed) -Inf else p$lower,
-    k0_upper = if (fixed) Inf else p$upper,
-    k0_hyper = as.array(if (fixed) c(0, 1) else p$hyper)
-  )
+  if (name == "k1" && p$lower < 0) {
+    stop("k1 must be non-negative: use a prior with lower >= 0, e.g. prior_beta(), ",
+         "prior_uniform(0, 1) or prior_normal(..., lower = 0).", call. = FALSE)
+  }
+  invisible(p)
 }
 
-# Random draws from a k0 prior
-rk0 <- function(n, p) {
+# Stan data for the prior of k0 or k1
+param_stan_data <- function(p, name) {
+  fixed <- p$type == "fixed"
+  out <- list(
+    as.integer(fixed),
+    if (fixed) p$hyper[1] else if (name == "k1") 1 else 0,
+    switch(p$type, normal = 1L, beta = 2L, uniform = 3L, triangular = 4L, fixed = 1L),
+    if (fixed) (if (name == "k1") 0 else -Inf) else p$lower,
+    if (fixed) Inf else p$upper,
+    as.array(if (fixed) c(0, 1) else p$hyper)
+  )
+  names(out) <- paste0(name, c("_fixed", "_value", "_prior_type", "_lower",
+                               "_upper", "_hyper"))
+  out
+}
+
+# Random draws from a k0 or k1 prior
+rprior <- function(n, p) {
   switch(p$type,
     normal = {
       lo <- stats::pnorm(p$lower, p$hyper[1], p$hyper[2])
@@ -148,11 +175,11 @@ rk0 <- function(n, p) {
 
 #' Priors for the other parameters of the causal model
 #'
-#' All priors except that for `k0` (see [k0_prior]) are specified on a
-#' standardised outcome scale: the outcome is centred and scaled by the mean
-#' and standard deviation of all observed outcomes (a common scale for all
-#' visits), and covariates are centred and scaled. The defaults are weakly
-#' informative on this scale.
+#' All priors except those for `k0` and `k1` (see [param_prior]) are
+#' specified on a standardised outcome scale: the outcome is centred and
+#' scaled by the mean and standard deviation of all observed outcomes (a
+#' common scale for all visits), and covariates are centred and scaled. The
+#' defaults are weakly informative on this scale.
 #'
 #' @param mu_sd Standard deviation of the normal priors on the visit means in
 #'   each arm.
