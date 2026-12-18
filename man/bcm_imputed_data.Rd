@@ -4,7 +4,7 @@
 \alias{bcm_imputed_data}
 \title{Completed datasets from bcm_impute}
 \usage{
-bcm_imputed_data(object, format = c("long", "wide"))
+bcm_imputed_data(object, format = c("long", "wide"), replicate = NULL)
 }
 \arguments{
 \item{object}{A \code{bcm_impute} object.}
@@ -12,27 +12,37 @@ bcm_imputed_data(object, format = c("long", "wide"))
 \item{format}{\code{"long"} (one row per subject and visit, like the data given
 to \code{\link[=bcm_impute]{bcm_impute()}}) or \code{"wide"} (one row per subject, one outcome column
 per visit).}
+
+\item{replicate}{\code{NULL} (the default) for the original data; otherwise the
+numbers of the jackknife/bootstrap samples to return, or \code{"all"}.
+Requires \code{return_imps = TRUE} in the call to \code{bcm_impute()}.}
 }
 \value{
 A data frame with the subject id, group, covariates, and the
 outcomes (observed and imputed). In long format the visit is in its own
 column and the logical column \code{.imputed} marks imputed values; in wide
 format the outcome columns are named by visit. With multiple imputation
-the first column, \code{.imp}, gives the imputation number.
+the column \code{.imp} gives the imputation number. For replicates, the
+column \code{.replicate} gives the sample number, and \code{.subject} numbers the
+subjects within the sample (a subject drawn more than once in a bootstrap
+sample appears with the same id but different \code{.subject} values). Samples
+whose fit failed are omitted.
 }
 \description{
-Returns the completed data for the original (not resampled) data from a
-\code{\link[=bcm_impute]{bcm_impute()}} fit, so that they can be analysed in other ways. With
+Returns the completed data from a \code{\link[=bcm_impute]{bcm_impute()}} fit, so that they can be
+analysed in other ways. By default these are for the original data. With
 multiple imputation all \code{n_imp} completed datasets are returned, stacked and
-indexed by the column \code{.imp}. Imputations made within the bootstrap samples
-are not kept.
+indexed by the column \code{.imp}. If \code{bcm_impute()} was run with
+\code{return_imps = TRUE}, the completed data from the jackknife or bootstrap
+samples can be requested with \code{replicate}.
 }
 \examples{
 \donttest{
 sim <- simulate_bcm_data(n_per_arm = 50, seed = 1)
 imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
                   k0_prior = prior_normal(0, 10), method = "mi",
-                  n_imp = 5, se = "none")
+                  n_imp = 5, n_boot = 10, return_imps = TRUE)
 head(bcm_imputed_data(imp))
+head(bcm_imputed_data(imp, replicate = 1:2))
 }
 }

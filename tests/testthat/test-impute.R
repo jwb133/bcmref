@@ -128,3 +128,48 @@ test_that("bcm_impute keeps the imputed datasets", {
   expect_false(".imp" %in% names(lc))
   expect_equal(nrow(lc), nrow(sim$complete))
 })
+
+test_that("return_imps keeps the imputations from each bootstrap sample", {
+  sim <- simulate_bcm_data(n_per_arm = 30, k0 = 0.5, p_post_ice_missing = 0.5,
+                           p_missing = 0.05, seed = 12, n_truth = 0)
+  a <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
+                  method = "mi", n_imp = 3, n_boot = 4, seed = 2)
+  b <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
+                  method = "mi", n_imp = 3, n_boot = 4, seed = 2, return_imps = TRUE)
+  # keeping the imputations does not change the results
+  expect_equal(a$estimates, b$estimates)
+  expect_equal(a$replicates, b$replicates)
+  expect_null(a$replicate_imputed)
+  expect_error(bcm_imputed_data(a, replicate = 1), "return_imps")
+
+  expect_length(b$replicate_imputed, 4)
+  r <- b$replicate_imputed[[2]]
+  expect_length(r$imputed, 3)
+  expect_equal(nrow(r$imputed[[1]]), length(r$idx))
+  dat <- b$data
+  Yo <- dat$Y[r$idx, ]
+  expect_equal(r$imputed[[1]][!is.na(Yo)], Yo[!is.na(Yo)])
+
+  # re-analysing a bootstrap sample's imputations reproduces its estimate
+  d <- bcm_imputed_data(b, replicate = 2)
+  expect_equal(unique(d$.replicate), 2)
+  expect_equal(nrow(d), 3 * length(r$idx) * dat$K)
+  est <- sapply(split(d, d$.imp), function(di) {
+    sapply(sort(unique(di$visit)), function(v) {
+      coef(lm(outcome ~ group + baseline, di[di$visit == v, ]))[2]
+    })
+  })
+  expect_equal(unname(rowMeans(est)), unname(b$replicates[2, ]))
+
+  all <- bcm_imputed_data(b, replicate = "all")
+  expect_setequal(unique(all$.replicate), 1:4)
+  w <- bcm_imputed_data(b, "wide", replicate = 1)
+  expect_equal(nrow(w), 3 * dat$n)
+  expect_error(bcm_imputed_data(b, replicate = 5), "between 1 and 4")
+
+  # conditional mean with bootstrap
+  cm <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
+                   se = "bootstrap", n_boot = 2, seed = 2, return_imps = TRUE)
+  expect_true(is.matrix(cm$replicate_imputed[[1]]$imputed))
+  expect_false(".imp" %in% names(bcm_imputed_data(cm, replicate = 1)))
+})

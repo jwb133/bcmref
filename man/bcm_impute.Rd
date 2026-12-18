@@ -21,7 +21,8 @@ bcm_impute(
   cores = 1L,
   seed = NULL,
   optim_args = list(),
-  progress = interactive()
+  progress = interactive(),
+  return_imps = FALSE
 )
 }
 \arguments{
@@ -86,6 +87,13 @@ Results do not depend on \code{cores}.}
 \code{\link[rstan:stanmodel-method-optimizing]{rstan::optimizing()}}, e.g. \code{list(iter = 5000)}.}
 
 \item{progress}{Logical; show a progress bar for the jackknife/bootstrap.}
+
+\item{return_imps}{Logical; if \code{TRUE}, also keep the completed data from
+every jackknife or bootstrap sample (all \code{n_imp} imputations of each with
+\code{method = "mi"}). They can be extracted with
+\code{\link[=bcm_imputed_data]{bcm_imputed_data()}}. This can use a lot of memory: with the defaults,
+bootstrap MI keeps 200 x 50 completed datasets. The completed data for the
+original dataset are always kept.}
 }
 \value{
 An object of class \code{bcm_impute} with elements \code{estimates} (a data
@@ -94,7 +102,10 @@ visit), \code{map} (MAP parameter estimates on the original scale, including
 \code{k0} and \code{k1}), \code{replicates} (matrix of jackknife/bootstrap estimates),
 \code{imputed} (the completed outcomes for the original data, as a subjects by
 visits matrix for conditional mean imputation, or a list of \code{n_imp} such
-matrices for multiple imputation) and the settings used. Use
+matrices for multiple imputation), \code{replicate_imputed} (if \code{return_imps = TRUE}, a list with, for each jackknife/bootstrap sample, the row indices
+of the subjects in the sample, \code{idx}, and the completed data, \code{imputed},
+in the same form as \code{imputed}; \code{NULL} for samples whose fit failed) and
+the settings used. Use
 \code{\link[=bcm_imputed_data]{bcm_imputed_data()}} to get the completed data as a data frame.
 }
 \description{

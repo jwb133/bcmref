@@ -25,6 +25,12 @@
 #' @param optim_args List of further arguments passed to
 #'   [rstan::optimizing()], e.g. `list(iter = 5000)`.
 #' @param progress Logical; show a progress bar for the jackknife/bootstrap.
+#' @param return_imps Logical; if `TRUE`, also keep the completed data from
+#'   every jackknife or bootstrap sample (all `n_imp` imputations of each with
+#'   `method = "mi"`). They can be extracted with
+#'   [bcm_imputed_data()]. This can use a lot of memory: with the defaults,
+#'   bootstrap MI keeps 200 x 50 completed datasets. The completed data for the
+#'   original dataset are always kept.
 #'
 #' @details
 #' **Imputation model.** As in [bcm()], outcomes are multivariate normal with
@@ -57,7 +63,11 @@
 #'   `k0` and `k1`), `replicates` (matrix of jackknife/bootstrap estimates),
 #'   `imputed` (the completed outcomes for the original data, as a subjects by
 #'   visits matrix for conditional mean imputation, or a list of `n_imp` such
-#'   matrices for multiple imputation) and the settings used. Use
+#'   matrices for multiple imputation), `replicate_imputed` (if `return_imps =
+#'   TRUE`, a list with, for each jackknife/bootstrap sample, the row indices
+#'   of the subjects in the sample, `idx`, and the completed data, `imputed`,
+#'   in the same form as `imputed`; `NULL` for samples whose fit failed) and
+#'   the settings used. Use
 #'   [bcm_imputed_data()] to get the completed data as a data frame.
 #' @references
 #' Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
@@ -79,7 +89,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
                        se = c("jackknife", "bootstrap", "none"),
                        n_boot = 200, n_imp = 50, conf_level = 0.95,
                        cores = 1L, seed = NULL, optim_args = list(),
-                       progress = interactive()) {
+                       progress = interactive(), return_imps = FALSE) {
   if (missing(k0_prior)) {
     stop("Please specify `k0_prior`, e.g. prior_normal(0, 10) or prior_fixed(0) (J2R).", call. = FALSE)
   }
@@ -89,6 +99,9 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
   if (method == "mi" && se == "jackknife") {
     stop("The jackknife requires a deterministic estimator: use method = \"condmean\" ",
          "or se = \"bootstrap\".", call. = FALSE)
+  }
+  if (!isTRUE(return_imps) && !isFALSE(return_imps)) {
+    stop("`return_imps` must be TRUE or FALSE.", call. = FALSE)
   }
   if (!is.null(seed)) set.seed(seed)
   dat <- bcm_data(data, vars, data_ice, reference, times)
@@ -124,7 +137,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
   init <- full$par$unconstrained_init
 
   # replicates
-  reps <- NULL
+  reps <- rep_imputed <- NULL
   if (se != "none") {
     if (se == "jackknife") {
       idx_list <- lapply(seq_len(dat$n), function(i) seq_len(dat$n)[-i])
@@ -136,10 +149,18 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
       })
       rep_seeds <- as.list(seeds[-1])
     }
-    reps <- run_replicates(idx_list, rep_seeds, function(idx, s) {
-      r <- one_estimate(idx, init, s)
-      if (is.null(r)) NULL else r$est
+    rep_res <- run_replicates(idx_list, rep_seeds, function(idx, s) {
+      r <- one_estimate(idx, init, s, keep = return_imps)
+      if (is.null(r)) NULL else list(est = r$est, completed = r$completed)
     }, cores = cores, progress = progress)
+    reps <- do.call(rbind, lapply(rep_res, function(r) {
+      if (length(r$est) == dat$K) r$est else rep(NA_real_, dat$K)
+    }))
+    if (return_imps) {
+      rep_imputed <- lapply(seq_along(rep_res), function(b) {
+        if (is.null(rep_res[[b]])) NULL else list(idx = idx_list[[b]], imputed = rep_res[[b]]$completed)
+      })
+    }
   }
 
   est <- full$est
@@ -173,6 +194,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
     map = map_original_scale(full$par, dat),
     replicates = reps,
     imputed = full$completed,
+    replicate_imputed = rep_imputed,
     method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
     n_imp = if (method == "mi") n_imp else NULL, conf_level = conf_level,
     data = dat, times = times, k0_prior = k0_prior, k1_prior = k1_prior,
@@ -286,10 +308,7 @@ impute_and_analyse <- function(dat, idx, par, method, n_imp, times = seq_len(dat
 
 run_replicates <- function(idx_list, seeds, fun, cores = 1L, progress = FALSE) {
   B <- length(idx_list)
-  wrap <- function(b) {
-    r <- tryCatch(fun(idx_list[[b]], seeds[[b]]), error = function(e) NULL)
-    if (is.null(r)) NA_real_ else r
-  }
+  wrap <- function(b) tryCatch(fun(idx_list[[b]], seeds[[b]]), error = function(e) NULL)
   if (cores > 1L && .Platform$OS.type != "windows") {
     res <- parallel::mclapply(seq_len(B), wrap, mc.cores = cores, mc.set.seed = FALSE)
   } else {
@@ -301,8 +320,8 @@ run_replicates <- function(idx_list, seeds, fun, cores = 1L, progress = FALSE) {
     }
     if (!is.null(pb)) close(pb)
   }
-  K <- max(lengths(res))
-  do.call(rbind, lapply(res, function(r) if (length(r) == K) r else rep(NA_real_, K)))
+  # mclapply returns a try-error for a worker that died
+  lapply(res, function(r) if (inherits(r, "try-error")) NULL else r)
 }
 
 map_original_scale <- function(par, dat) {
@@ -348,54 +367,93 @@ summary.bcm_impute <- function(object, ...) {
 
 #' Completed datasets from bcm_impute
 #'
-#' Returns the completed data for the original (not resampled) data from a
-#' [bcm_impute()] fit, so that they can be analysed in other ways. With
+#' Returns the completed data from a [bcm_impute()] fit, so that they can be
+#' analysed in other ways. By default these are for the original data. With
 #' multiple imputation all `n_imp` completed datasets are returned, stacked and
-#' indexed by the column `.imp`. Imputations made within the bootstrap samples
-#' are not kept.
+#' indexed by the column `.imp`. If `bcm_impute()` was run with
+#' `return_imps = TRUE`, the completed data from the jackknife or bootstrap
+#' samples can be requested with `replicate`.
 #'
 #' @param object A `bcm_impute` object.
 #' @param format `"long"` (one row per subject and visit, like the data given
 #'   to [bcm_impute()]) or `"wide"` (one row per subject, one outcome column
 #'   per visit).
+#' @param replicate `NULL` (the default) for the original data; otherwise the
+#'   numbers of the jackknife/bootstrap samples to return, or `"all"`.
+#'   Requires `return_imps = TRUE` in the call to `bcm_impute()`.
 #' @return A data frame with the subject id, group, covariates, and the
 #'   outcomes (observed and imputed). In long format the visit is in its own
 #'   column and the logical column `.imputed` marks imputed values; in wide
 #'   format the outcome columns are named by visit. With multiple imputation
-#'   the first column, `.imp`, gives the imputation number.
+#'   the column `.imp` gives the imputation number. For replicates, the
+#'   column `.replicate` gives the sample number, and `.subject` numbers the
+#'   subjects within the sample (a subject drawn more than once in a bootstrap
+#'   sample appears with the same id but different `.subject` values). Samples
+#'   whose fit failed are omitted.
 #' @examples
 #' \donttest{
 #' sim <- simulate_bcm_data(n_per_arm = 50, seed = 1)
 #' imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
 #'                   k0_prior = prior_normal(0, 10), method = "mi",
-#'                   n_imp = 5, se = "none")
+#'                   n_imp = 5, n_boot = 10, return_imps = TRUE)
 #' head(bcm_imputed_data(imp))
+#' head(bcm_imputed_data(imp, replicate = 1:2))
 #' }
 #' @export
-bcm_imputed_data <- function(object, format = c("long", "wide")) {
+bcm_imputed_data <- function(object, format = c("long", "wide"), replicate = NULL) {
   if (!inherits(object, "bcm_impute")) stop("`object` must be a `bcm_impute` object.", call. = FALSE)
   format <- match.arg(format)
+  if (is.null(replicate)) {
+    return(completed_frame(object, seq_len(object$data$n), object$imputed, format))
+  }
+  reps <- object$replicate_imputed
+  if (is.null(reps)) {
+    stop("No replicate imputations are stored: rerun bcm_impute() with ",
+         "`return_imps = TRUE` and se = \"bootstrap\" or \"jackknife\".", call. = FALSE)
+  }
+  if (identical(replicate, "all")) replicate <- seq_along(reps)
+  if (!is.numeric(replicate) || any(replicate < 1 | replicate > length(reps) |
+                                     replicate != round(replicate))) {
+    stop("`replicate` must be \"all\" or sample numbers between 1 and ", length(reps), ".", call. = FALSE)
+  }
+  res <- lapply(replicate, function(b) {
+    r <- reps[[b]]
+    if (is.null(r)) return(NULL)
+    d <- completed_frame(object, r$idx, r$imputed, format)
+    cbind(.replicate = b, d)
+  })
+  res <- do.call(rbind, res)
+  if (!is.null(res)) rownames(res) <- NULL
+  res
+}
+
+# completed data frame for the subjects in idx (rows of the stored data, with
+# repeats for bootstrap samples), from a matrix or a list of matrices
+completed_frame <- function(object, idx, completed, format) {
   dat <- object$data
   v <- dat$vars
-  completed <- object$imputed
   if (is.matrix(completed)) completed <- list(completed)
-  subj <- data.frame(dat$ids, dat$group_values, stringsAsFactors = FALSE)
+  n <- length(idx)
+  subj <- data.frame(dat$ids[idx], dat$group_values[idx], stringsAsFactors = FALSE)
   names(subj) <- c(v$id, v$group)
   if (length(v$covariates)) {
-    cov <- dat$covariate_data
+    cov <- dat$covariate_data[idx, , drop = FALSE]
     rownames(cov) <- NULL
     subj <- cbind(subj, cov)
   }
+  replicate <- n != dat$n || !identical(idx, seq_len(dat$n))
+  if (replicate) subj <- cbind(.subject = seq_len(n), subj)
+  Ymiss <- is.na(dat$Y[idx, , drop = FALSE])
   one <- function(Yc) {
     if (format == "wide") {
       Yw <- as.data.frame(Yc)
       names(Yw) <- dat$visits
       return(cbind(subj, Yw))
     }
-    out <- subj[rep(seq_len(dat$n), each = dat$K), , drop = FALSE]
-    out[[v$visit]] <- rep(dat$visit_values, times = dat$n)
+    out <- subj[rep(seq_len(n), each = dat$K), , drop = FALSE]
+    out[[v$visit]] <- rep(dat$visit_values, times = n)
     out[[v$outcome]] <- as.vector(t(Yc))
-    out$.imputed <- as.vector(t(is.na(dat$Y)))
+    out$.imputed <- as.vector(t(Ymiss))
     out
   }
   res <- lapply(completed, one)

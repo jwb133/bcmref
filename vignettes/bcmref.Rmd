@@ -141,6 +141,11 @@ imp_mi <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
 head(bcm_imputed_data(imp_mi))
 ```
 
+By default the imputations made within the bootstrap (or jackknife) samples
+are discarded. With `return_imps = TRUE` they are kept too, and
+`bcm_imputed_data(imp, replicate = "all")` returns them, with `.replicate`
+giving the sample number. This can take a lot of memory.
+
 ## Priors for k0 and k1, and sensitivity analysis
 
 Available priors are `prior_normal()` (optionally truncated), `prior_beta()`,
