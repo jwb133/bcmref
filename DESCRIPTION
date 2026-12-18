@@ -2,7 +2,7 @@ Package: bcmref
 Title: Reference-Based Bayesian Causal Models for Treatment Policy Estimands
 Version: 0.1.0.9000
 Authors@R: 
-    person("Jonathan", "Bartlett", role = c("aut", "cre"))
+    person("Jonathan", "Bartlett", , "jonathan.bartlett1@lshtm.ac.uk", role = c("aut", "cre"))
 Description: Estimation of treatment policy estimands in randomised trials
     with intercurrent events (ICEs) such as treatment discontinuation, using
     the reference-based causal model of White, Royes and Best (2020)
