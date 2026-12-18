@@ -136,6 +136,35 @@ check_param_prior <- function(p, name = c("k0", "k1")) {
   invisible(p)
 }
 
+# Check the k0 and k1 priors together with the data
+check_k_priors <- function(k0_prior, k1_prior, dat) {
+  check_param_prior(k0_prior, "k0")
+  check_param_prior(k1_prior, "k1")
+  times <- dat_times(dat, k1_prior)
+  if (k0_prior$type != "fixed" && k1_prior$type != "fixed") {
+    # times since the last on-treatment visit of observed active-arm post-ICE outcomes
+    obs <- !is.na(dat$Y)
+    act <- which(dat$trt == 1 & dat$D > 0 & dat$D < dat$K)
+    gaps <- unlist(lapply(act, function(i) {
+      v <- which(obs[i, ] & seq_len(dat$K) > dat$D[i])
+      times[v] - times[dat$D[i]]
+    }))
+    if (length(gaps) > 0 && length(unique(signif(gaps, 10))) < 2) {
+      warning("Both k0 and k1 are estimated, but post-ICE outcomes are observed at only one ",
+              "time after the ICE, so the data cannot distinguish them: their estimates ",
+              "depend on the priors.", call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
+print_k_priors <- function(k0_prior, k1_prior) {
+  cat("k0 prior:", format(k0_prior), "\n")
+  if (!(k1_prior$type == "fixed" && k1_prior$hyper[1] == 1)) {
+    cat("k1 prior:", format(k1_prior), "\n")
+  }
+}
+
 # Stan data for the prior of k0 or k1
 param_stan_data <- function(p, name) {
   fixed <- p$type == "fixed"

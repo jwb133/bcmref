@@ -1,7 +1,7 @@
 test_that("with complete data the estimate equals the ANCOVA estimate", {
   sim <- simulate_bcm_data(n_per_arm = 60, seed = 4, n_truth = 0)
   imp <- bcm_impute(sim$complete, sim$vars, sim$data_ice,
-                    k0_prior = k0_normal(0, 10), se = "none")
+                    k0_prior = prior_normal(0, 10), se = "none")
   for (v in unique(sim$complete$visit)) {
     d <- sim$complete[sim$complete$visit == v, ]
     expect_equal(imp$estimates$estimate[imp$estimates$visit == v],
@@ -13,7 +13,7 @@ test_that("conditional mean imputation with jackknife and bootstrap", {
   sim <- simulate_bcm_data(n_per_arm = 40, k0 = 0.5, p_post_ice_missing = 0.5,
                            p_missing = 0.05, seed = 5, n_truth = 0)
   jk <- bcm_impute(sim$data, sim$vars, sim$data_ice,
-                   k0_prior = k0_normal(0, 2), se = "jackknife")
+                   k0_prior = prior_normal(0, 2), se = "jackknife")
   expect_s3_class(jk, "bcm_impute")
   expect_equal(nrow(jk$replicates), 80)
   expect_true(all(jk$estimates$se > 0))
@@ -24,9 +24,9 @@ test_that("conditional mean imputation with jackknife and bootstrap", {
   expect_equal(jk$imputed[!is.na(dat$Y)], dat$Y[!is.na(dat$Y)])
   expect_output(print(jk), "jackknife")
 
-  bs1 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_normal(0, 2),
+  bs1 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
                     se = "bootstrap", n_boot = 20, seed = 10)
-  bs2 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_normal(0, 2),
+  bs2 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
                     se = "bootstrap", n_boot = 20, seed = 10)
   expect_equal(bs1$estimates, bs2$estimates)
   expect_equal(bs1$estimates$estimate, jk$estimates$estimate, tolerance = 1e-5)
@@ -36,14 +36,14 @@ test_that("conditional mean imputation with jackknife and bootstrap", {
 test_that("multiple imputation is reproducible and close to conditional mean", {
   sim <- simulate_bcm_data(n_per_arm = 60, k0 = 0, p_post_ice_missing = 1,
                            seed = 6, n_truth = 0)
-  expect_error(bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_fixed(0),
+  expect_error(bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0),
                           method = "mi", se = "jackknife"), "deterministic")
-  mi1 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_fixed(0),
+  mi1 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0),
                     method = "mi", n_imp = 200, n_boot = 5, seed = 1)
-  mi2 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_fixed(0),
+  mi2 <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0),
                     method = "mi", n_imp = 200, n_boot = 5, seed = 1)
   expect_equal(mi1$estimates, mi2$estimates)
-  cm <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_fixed(0), se = "none")
+  cm <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0), se = "none")
   expect_equal(mi1$estimates$estimate, cm$estimates$estimate, tolerance = 0.05)
   expect_equal(mi1$map$k0, 0)
 })
@@ -52,9 +52,9 @@ test_that("parallel and serial replicates agree", {
   skip_on_os("windows")
   skip_on_cran()
   sim <- simulate_bcm_data(n_per_arm = 30, k0 = 0.5, seed = 7, n_truth = 0)
-  a <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_normal(0, 1),
+  a <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 1),
                   se = "bootstrap", n_boot = 8, seed = 3, cores = 1)
-  b <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = k0_normal(0, 1),
+  b <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 1),
                   se = "bootstrap", n_boot = 8, seed = 3, cores = 2)
   expect_equal(a$replicates, b$replicates)
 })
@@ -62,4 +62,30 @@ test_that("parallel and serial replicates agree", {
 test_that("bcm_impute requires a k0 prior", {
   sim <- simulate_bcm_data(n_per_arm = 10, seed = 1, n_truth = 0)
   expect_error(bcm_impute(sim$data, sim$vars, sim$data_ice), "k0_prior")
+})
+
+test_that("bcm_impute estimates k1 and warns when k0 and k1 are not separable", {
+  sim <- simulate_bcm_data(n_per_arm = 150, k0 = 1, k1 = 0.9, p_post_ice_missing = 0,
+                           seed = 11, n_truth = 0)
+  imp <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(1),
+                    k1_prior = prior_beta(1.5, 1), se = "none")
+  expect_true(imp$map$k1 > 0.7 && imp$map$k1 < 1)
+  expect_equal(imp$map$k0, 1)
+  expect_output(print(imp), "MAP estimate of k1")
+  # k1 fixed at 1 is the default
+  a <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 5), se = "none")
+  b <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 5),
+                  k1_prior = prior_fixed(1), se = "none")
+  expect_equal(a$estimates, b$estimates)
+
+  # two follow-up visits: post-ICE outcomes only ever 4 weeks after the ICE
+  sim2 <- simulate_bcm_data(n_per_arm = 60, times = c(0, 4, 8), mu_c = c(7.9, 7.8, 7.8),
+                            mu_a = c(7.9, 7.5, 7.2), sd = c(0.7, 0.9, 1),
+                            ice_coef = list(active = cbind(base = 0.3, prev = 1.1),
+                                            reference = cbind(base = 0.3, prev = 1.1)),
+                            p_post_ice_missing = 0, seed = 3, n_truth = 0)
+  expect_warning(bcm_impute(sim2$data, sim2$vars, sim2$data_ice,
+                            k0_prior = prior_normal(0.5, 0.5),
+                            k1_prior = prior_beta(2, 1), se = "none"),
+                 "cannot distinguish")
 })

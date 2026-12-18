@@ -30,12 +30,16 @@ patients stayed on active and control treatment, respectively. For an
 active-arm patient whose last visit on treatment is $D = j$, the mean outcome
 at a later visit $u > j$ is assumed to be
 
-$$\mu_{c,u} + k_0 (\mu_{a,j} - \mu_{c,j}),$$
+$$\mu_{c,u} + k_0 k_1^{t_u - t_j} (\mu_{a,j} - \mu_{c,j}),$$
 
-so a proportion $k_0$ of the treatment effect reached at the ICE is
-maintained afterwards. $k_0 = 0$ is jump to reference (J2R) and $k_0 = 1$ is
-copy increments in reference (CIR). Rather than fixing $k_0$, the BCM places a
-prior on it. Post-ICE outcomes observed in the active arm update this prior.
+where $t_u$ and $t_j$ are the visit times. A proportion $k_0$ of the treatment
+effect reached at the ICE is maintained immediately afterwards, and it decays
+by a factor $k_1$ per unit of time after that. By default $k_1 = 1$, so the
+maintained effect is constant: then $k_0 = 0$ is jump to reference (J2R) and
+$k_0 = 1$ is copy increments in reference (CIR). Setting $k_0 = 1$ and
+$k_1 < 1$ gives White et al.'s model in which the effect wears off gradually.
+Rather than fixing $k_0$ and $k_1$, the BCM places priors on them. Post-ICE
+outcomes observed in the active arm update these priors.
 Outcomes that are missing for any other reason (e.g. a missed visit before
 the ICE) are handled under missing at random (MAR).
 
@@ -73,14 +77,36 @@ available:
 
 ```{r, message = FALSE}
 fit <- bcm(sim$data, vars, sim$data_ice, reference = "control",
-           k0_prior = k0_normal(0, 1),
+           k0_prior = prior_normal(0, 1),
            chains = 2, iter = 1000, seed = 1)
 summary(fit)
 ```
 
 `fit$draws` contains posterior draws of the treatment policy and hypothetical
-effects at each visit, $k_0$, the ICE timing probabilities and the model
-parameters, all on the original outcome scale.
+effects at each visit, $k_0$, $k_1$, the ICE timing probabilities and the
+model parameters, all on the original outcome scale.
+
+## A maintained effect that decays over time
+
+To let the effect wear off after the ICE, give a prior for $k_1$. Because
+$k_1$ is a decay rate per unit of time, it depends on the units of the visit
+times. Here they are weeks, so $k_1 = 0.9$ means the maintained effect falls by
+10% a week, to about a quarter of its initial size after 13 weeks. When the
+visit variable is not numeric, supply the times with the `times` argument.
+Here $k_0$ is fixed at 1, so all of the effect is maintained immediately after
+the ICE and then decays:
+
+```{r, message = FALSE}
+fit_decay <- bcm(sim$data, vars, sim$data_ice, reference = "control",
+                 k0_prior = prior_fixed(1), k1_prior = prior_beta(9, 1),
+                 chains = 2, iter = 1000, seed = 1)
+fit_decay
+```
+
+Both $k_0$ and $k_1$ can be given priors, but the data can only tell them
+apart if post-ICE outcomes are observed at several times after the ICE. Even
+then they are usually strongly correlated, so an informative prior for at
+least one of them is advisable.
 
 ## Imputation-based estimation
 
@@ -94,7 +120,7 @@ ANCOVA estimate.
 
 ```{r}
 imp <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
-                  k0_prior = k0_normal(0, 1),
+                  k0_prior = prior_normal(0, 1),
                   method = "condmean", se = "jackknife")
 imp
 ```
@@ -103,30 +129,42 @@ Bootstrap standard errors (`se = "bootstrap"`, with `n_boot` resamples
 stratified by arm) are also available, and are required with multiple
 imputation. Use `cores` to run the refits in parallel.
 
-## Priors for k0 and sensitivity analysis
+## Priors for k0 and k1, and sensitivity analysis
 
-Available priors are `k0_normal()` (optionally truncated), `k0_beta()`,
-`k0_uniform()`, `k0_triangular()` and `k0_fixed()`.
+Available priors are `prior_normal()` (optionally truncated), `prior_beta()`,
+`prior_uniform()`, `prior_triangular()` and `prior_fixed()`.
+
+A prior for $k_1$ must be on non-negative values, e.g. `prior_beta()`,
+`prior_uniform(0, 1)` or `prior_normal(..., lower = 0)`.
 
 When **no** post-ICE outcomes are observed in the active arm, the data say
-nothing about $k_0$, so its posterior is its prior. The prior then controls
+nothing about $k_0$ or $k_1$, so their posteriors are their priors. The priors then control
 how much uncertainty about the reference-based assumption the inference
-reflects. In that case `bcm_k0_sensitivity()` recomputes the treatment policy
+reflects. In that case `bcm_prior_sensitivity()` recomputes the treatment policy
 effect for any number of priors from a single fit, without refitting:
 
 ```{r, message = FALSE}
 sim0 <- simulate_bcm_data(n_per_arm = 150, k0 = 0, p_post_ice_missing = 1,
                           seed = 7)
-fit0 <- bcm(sim0$data, vars, sim0$data_ice, k0_prior = k0_fixed(0),
+fit0 <- bcm(sim0$data, vars, sim0$data_ice, k0_prior = prior_fixed(0),
             chains = 2, iter = 1000, seed = 1)
-bcm_k0_sensitivity(fit0, list(
-  "J2R (k0 = 0)"  = k0_fixed(0),
-  "N(0, 0.25^2)"  = k0_normal(0, 0.25),
-  "N(0, 0.5^2)"   = k0_normal(0, 0.5),
-  "N(0.5, 0.5^2)" = k0_normal(0.5, 0.5),
-  "CIR (k0 = 1)"  = k0_fixed(1),
-  "Beta(1, 1)"    = k0_beta(1, 1)
+bcm_prior_sensitivity(fit0, list(
+  "J2R (k0 = 0)"  = prior_fixed(0),
+  "N(0, 0.25^2)"  = prior_normal(0, 0.25),
+  "N(0, 0.5^2)"   = prior_normal(0, 0.5),
+  "N(0.5, 0.5^2)" = prior_normal(0.5, 0.5),
+  "CIR (k0 = 1)"  = prior_fixed(1),
+  "Beta(1, 1)"    = prior_beta(1, 1)
 ), seed = 1)
+```
+
+Priors for $k_1$ can be varied in the same way, for example a maintained
+effect that decays at 5% or 10% a week:
+
+```{r}
+bcm_prior_sensitivity(fit0, prior_fixed(1),
+                      list("5%/week" = prior_fixed(0.95),
+                           "10%/week" = prior_fixed(0.9)))
 ```
 
 ## Assumptions

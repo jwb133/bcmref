@@ -15,6 +15,7 @@ Stan versions.
 | `truth_check.R` | True effect returned by `simulate_bcm_data()` | ~1 min |
 | `simstudy.R` | Bias, SEs and coverage of `bcm()` and `bcm_impute()` | ~40 min |
 | `k0_consistency.R` | Large-sample recovery of `k0` | ~10 min |
+| `k1_consistency.R` | Large-sample recovery of `k1`, alone and with `k0` | ~15 min |
 
 ## 1. Unit tests and R CMD check
 
@@ -142,8 +143,35 @@ MAP estimates of k0 (true value 0.5, prior N(0, 10²)) from
   rstan defaults, much tighter LBFGS tolerances and BFGS all give the same
   MAP (k0 = 0.375, same log posterior for seed 2).
 
+## 5. Decay parameter k1 (`k1_consistency.R`)
+
+Added with the `k1` extension (`k0 * k1^(t_u - t_j)`, times in weeks).
+Unit tests check the Stan log-likelihood against R with `k1` estimated, the
+effect formula with `k1`, that `k1 = 1` reproduces the constant-effect model
+exactly, and that `k0 = 1, k1 = 0` gives the same effect as J2R.
+
+MAP estimates from `bcm_impute(..., se = "none")`, 20,000 subjects per arm,
+two datasets per scenario (uniform(0, 1) prior for `k1`, N(0, 10²) for `k0`
+when estimated):
+
+| Truth | Post-ICE missing | Estimated | k0 | k1 | Effect (truth) |
+|---|---|---|---|---|---|
+| k0 = 1, k1 = 0.9 | 0 | k1 | (1) | 0.902, 0.901 | -0.442, -0.449 (-0.440) |
+| k0 = 1, k1 = 0.9 | 0.5 | k1 | (1) | 0.898, 0.900 | -0.443, -0.454 (-0.440) |
+| k0 = 0.8, k1 = 0.95 | 0 | both | 0.831, 0.828 | 0.946, 0.946 | -0.478, -0.485 (-0.476) |
+| k0 = 0.5, k1 = 1 | 0 | k0 | 0.504, 0.505 | (1) | -0.510, -0.518 (-0.509) |
+
+`k1` is recovered closely. When both are estimated, the estimates are close
+to the truth; they are strongly negatively correlated (a larger immediate
+effect with faster decay fits similarly), so the small deviations in both
+datasets offset each other in the treatment effect. No simulation study of
+bias and coverage with `k1` has been done yet.
+
 ## Not yet validated
 
+* Bias, SEs and coverage when `k1` is estimated (only large-sample
+  recovery has been checked), including how informative the priors need to
+  be when post-ICE data are sparse.
 * Priors other than normal for k0 (beta, truncated normal, triangular,
   uniform) in a simulation study. They are covered by unit tests only.
 * `method = "mi"` with bootstrap SEs, beyond reproducibility and agreement

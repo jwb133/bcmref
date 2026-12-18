@@ -12,6 +12,7 @@ simulate_bcm_data(
   sd = sqrt(c(0.48, 0.8, 1.1, 1.4, 1.23, 1.48)),
   rho = 0.8,
   k0 = 0,
+  k1 = 1,
   ice_intercept = -13,
   ice_coef = list(active = cbind(base = c(0.3, 0.1, 0.05, 0), prev = c(1.14, 1.47, 1.48,
     1.4)), reference = cbind(base = c(0.3, 0.1, 0.05, 0), prev = c(1.14, 1.33, 1.51,
@@ -36,6 +37,9 @@ subjects on control and on active treatment throughout.}
 \eqn{t_i} and \eqn{t_j} is \code{rho^(abs(t_i - t_j) / 4)}.}
 
 \item{k0}{True maintained effect parameter.}
+
+\item{k1}{True decay parameter (per unit of \code{times}); 1 means the
+maintained effect is constant.}
 
 \item{ice_intercept}{Intercept of the logistic models for discontinuation
 (-13 gives about 50\% (active) and 60\% (control) discontinuation, -15
@@ -78,9 +82,9 @@ Subjects can discontinue treatment after any follow-up visit
 except the last (so the first visit is always on treatment). In the
 control arm, outcomes after discontinuation have the same distribution as
 before it. In the active arm, outcomes after discontinuation at visit
-\eqn{j} follow the causal model: mean \eqn{\mu_{c,u} + k_0(\mu_{a,j} -
-  \mu_{c,j})} at later visits \eqn{u}, with the same conditional
-distribution given earlier outcomes as on treatment.
+\eqn{j} follow the causal model: mean \eqn{\mu_{c,u} + k_0 k_1^{t_u -
+  t_j}(\mu_{a,j} - \mu_{c,j})} at later visits \eqn{u}, with the same
+conditional distribution given earlier outcomes as on treatment.
 
 Discontinuation depends on the outcome at the previous visit whether or
 not that outcome is observed. With \code{p_missing > 0} the data are

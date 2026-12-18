@@ -16,8 +16,10 @@ Main functions:
 \item \code{\link[=bcm]{bcm()}}: fully Bayesian causal model fitted with Stan.
 \item \code{\link[=bcm_impute]{bcm_impute()}}: conditional mean or multiple imputation from the causal
 model with jackknife or bootstrap inference.
-\item \link{k0_prior}: priors for the maintained effect parameter \code{k0}.
-\item \code{\link[=bcm_k0_sensitivity]{bcm_k0_sensitivity()}}: fast sensitivity analysis over \code{k0} priors.
+\item \link{param_prior}: priors for the maintained effect parameter \code{k0} and the
+decay parameter \code{k1}.
+\item \code{\link[=bcm_prior_sensitivity]{bcm_prior_sensitivity()}}: fast sensitivity analysis over \code{k0} and \code{k1}
+priors.
 \item \code{\link[=simulate_bcm_data]{simulate_bcm_data()}}: simulate data from the causal model.
 }
 }
@@ -25,6 +27,6 @@ model with jackknife or bootstrap inference.
 Stan Development Team. RStan: the R interface to Stan. https://mc-stan.org
 }
 \author{
-\strong{Maintainer}: First Last \email{first.last@example.com}
+\strong{Maintainer}: Jonathan Bartlett \email{jonathan.bartlett1@lshtm.ac.uk}
 
 }

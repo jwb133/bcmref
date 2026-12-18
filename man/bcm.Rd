@@ -9,7 +9,9 @@ bcm(
   vars,
   data_ice = NULL,
   k0_prior,
+  k1_prior = prior_fixed(1),
   reference = NULL,
+  times = NULL,
   priors = bcm_priors(),
   chains = 4,
   iter = 2000,
@@ -36,12 +38,27 @@ during follow-up. If the ICE occurred before the first post-baseline
 visit, give the first post-baseline visit. \code{NULL} means no subject had an
 ICE.}
 
-\item{k0_prior}{Prior for the maintained treatment effect parameter \code{k0};
-see \link{k0_prior}. There is no default, because this prior encodes the key
-(untestable) assumption about outcomes after the ICE.}
+\item{k0_prior}{Prior for the maintained treatment effect parameter \code{k0}
+(the proportion of the effect maintained immediately after the ICE); see
+\link{param_prior}. There is no default, because this prior encodes the key
+(untestable) assumption about outcomes after the ICE. Use
+\code{\link[=prior_fixed]{prior_fixed()}} to fix \code{k0} at a known value.}
+
+\item{k1_prior}{Prior for the decay parameter \code{k1}: the maintained effect
+is multiplied by \code{k1} per unit of time after the ICE. The default,
+\code{prior_fixed(1)}, gives a constant maintained effect. Any other choice
+requires visit times (see \code{times}), and a prior for a non-fixed \code{k1}
+must be on non-negative values.}
 
 \item{reference}{The level of \code{vars$group} that is the reference (control)
 arm. Defaults to the first level.}
+
+\item{times}{Numeric visit times, used by the decay parameter \code{k1} (the
+maintained effect at time \eqn{t_u} after an ICE at the visit at time
+\eqn{t_j} is multiplied by \eqn{k_1^{t_u - t_j}}). Either in visit
+order or named by visit. Must be strictly increasing. By default, if the
+visit variable is numeric its values are used; otherwise \code{times} must be
+given whenever \code{k1} is not fixed at 1.}
 
 \item{priors}{Priors for the remaining parameters; see \code{\link[=bcm_priors]{bcm_priors()}}.}
 
@@ -61,10 +78,10 @@ An object of class \code{bcm_fit} with elements
 standardised scale).}
 \item{\code{draws}}{A \link[posterior:draws_array]{posterior::draws_array} with the key quantities on the
 original outcome scale: \code{tp_effect} and \code{hyp_effect} (treatment policy
-and hypothetical effects at each visit), \code{k0}, \code{pi_ice}, \code{mu_c}, \code{mu_a},
+and hypothetical effects at each visit), \code{k0}, \code{k1}, \code{pi_ice}, \code{mu_c}, \code{mu_a},
 \code{alpha} and \code{Sigma}.}
 \item{\code{data}}{The \code{\link[=bcm_data]{bcm_data()}} object.}
-\item{\code{k0_prior}, \code{priors}}{The priors used.}
+\item{\code{k0_prior}, \code{k1_prior}, \code{priors}}{The priors used.}
 }
 }
 \description{
@@ -79,15 +96,20 @@ visit-specific covariate effects common to both arms, and an unstructured
 covariance matrix \eqn{\Sigma} common to both arms. For an active-arm
 subject whose last visit on treatment is \eqn{D = j}, the mean outcome at
 a later visit \eqn{u > j} is
-\eqn{\mu_{c,u} + k_0(\mu_{a,j} - \mu_{c,j})} (plus covariate effects),
-with the same covariance \eqn{\Sigma}, which is the single-parameter causal
-model of White et al. (2020) under the assumption that \eqn{\Sigma(s)}
-does not depend on \eqn{s}. Outcomes after an ICE in the reference arm are
-assumed to follow the same distribution as before it.
+\eqn{\mu_{c,u} + k_0 k_1^{t_u - t_j}(\mu_{a,j} - \mu_{c,j})} (plus
+covariate effects), where \eqn{t} are the visit times, with the same
+covariance \eqn{\Sigma}. With \eqn{k_1 = 1} this is the single-parameter
+causal model of White et al. (2020) with a constant maintained effect; with
+\eqn{k_0 = 1} it is their model with a maintained effect that decays over
+time. In both cases \eqn{\Sigma(s)} is assumed not to depend on \eqn{s}.
+Outcomes after an ICE in the reference arm are assumed to follow the same
+distribution as before it.
 
 \strong{Observed post-ICE data} in the active arm contribute to the likelihood
-and so inform \code{k0} (Nansereko et al., 2026b). Without them, the posterior
-of \code{k0} is its prior.
+and so inform \code{k0} and \code{k1} (Nansereko et al., 2026b). Without them, their
+posteriors are their priors. \code{k0} and \code{k1} can only be distinguished if
+post-ICE outcomes are observed at more than one time after the ICE; a
+warning is given if both are estimated and this is not the case.
 
 \strong{Missing data.} Outcomes missing at any visit are assumed missing at
 random given the observed outcomes, covariates, group and ICE time, and
@@ -95,7 +117,7 @@ are integrated out of the likelihood.
 
 \strong{Estimand.} The treatment policy effect at visit \eqn{u} is
 \deqn{\sum_{j \ge u} \pi_j (\mu_{a,u} - \mu_{c,u}) +
-  \sum_{j < u} \pi_j k_0 (\mu_{a,j} - \mu_{c,j}),}
+  \sum_{j < u} \pi_j k_0 k_1^{t_u - t_j} (\mu_{a,j} - \mu_{c,j}),}
 where \eqn{\pi_j} is the probability that the last on-treatment visit in
 the active arm is \eqn{j}, which has a Dirichlet posterior. At the final
 visit this is equation (7) of Nansereko et al. (2026a). Because covariates
@@ -106,9 +128,14 @@ effect is a marginal (population-average) mean difference.
 \donttest{
 sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
 fit <- bcm(sim$data, vars = sim$vars, data_ice = sim$data_ice,
-           k0_prior = k0_normal(0, 0.5), chains = 2, iter = 1000, seed = 1)
+           k0_prior = prior_normal(0, 0.5), chains = 2, iter = 1000, seed = 1)
 fit
 summary(fit)
+
+# maintained effect decaying over time (times in weeks)
+fit2 <- bcm(sim$data, vars = sim$vars, data_ice = sim$data_ice,
+            k0_prior = prior_fixed(1), k1_prior = prior_beta(9, 1),
+            chains = 2, iter = 1000, seed = 1)
 }
 }
 \references{
@@ -124,5 +151,6 @@ arXiv:2603.27010.
 }
 \seealso{
 \code{\link[=bcm_impute]{bcm_impute()}} for the imputation-based estimators,
-\code{\link[=bcm_k0_sensitivity]{bcm_k0_sensitivity()}} to vary the \code{k0} prior without refitting.
+\code{\link[=bcm_prior_sensitivity]{bcm_prior_sensitivity()}} to vary the \code{k0} and \code{k1} priors without
+refitting.
 }

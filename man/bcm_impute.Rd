@@ -9,7 +9,9 @@ bcm_impute(
   vars,
   data_ice = NULL,
   k0_prior,
+  k1_prior = prior_fixed(1),
   reference = NULL,
+  times = NULL,
   priors = bcm_priors(),
   method = c("condmean", "mi"),
   se = c("jackknife", "bootstrap", "none"),
@@ -36,12 +38,27 @@ during follow-up. If the ICE occurred before the first post-baseline
 visit, give the first post-baseline visit. \code{NULL} means no subject had an
 ICE.}
 
-\item{k0_prior}{Prior for the maintained treatment effect parameter \code{k0};
-see \link{k0_prior}. There is no default, because this prior encodes the key
-(untestable) assumption about outcomes after the ICE.}
+\item{k0_prior}{Prior for the maintained treatment effect parameter \code{k0}
+(the proportion of the effect maintained immediately after the ICE); see
+\link{param_prior}. There is no default, because this prior encodes the key
+(untestable) assumption about outcomes after the ICE. Use
+\code{\link[=prior_fixed]{prior_fixed()}} to fix \code{k0} at a known value.}
+
+\item{k1_prior}{Prior for the decay parameter \code{k1}: the maintained effect
+is multiplied by \code{k1} per unit of time after the ICE. The default,
+\code{prior_fixed(1)}, gives a constant maintained effect. Any other choice
+requires visit times (see \code{times}), and a prior for a non-fixed \code{k1}
+must be on non-negative values.}
 
 \item{reference}{The level of \code{vars$group} that is the reference (control)
 arm. Defaults to the first level.}
+
+\item{times}{Numeric visit times, used by the decay parameter \code{k1} (the
+maintained effect at time \eqn{t_u} after an ICE at the visit at time
+\eqn{t_j} is multiplied by \eqn{k_1^{t_u - t_j}}). Either in visit
+order or named by visit. Must be strictly increasing. By default, if the
+visit variable is numeric its values are used; otherwise \code{times} must be
+given whenever \code{k1} is not fixed at 1.}
 
 \item{priors}{Priors for the remaining parameters; see \code{\link[=bcm_priors]{bcm_priors()}}.}
 
@@ -74,7 +91,7 @@ Results do not depend on \code{cores}.}
 An object of class \code{bcm_impute} with elements \code{estimates} (a data
 frame with the estimate, SE, confidence interval and p-value at each
 visit), \code{map} (MAP parameter estimates on the original scale, including
-\code{k0}), \code{replicates} (matrix of jackknife/bootstrap estimates), \code{imputed}
+\code{k0} and \code{k1}), \code{replicates} (matrix of jackknife/bootstrap estimates), \code{imputed}
 (for conditional mean imputation, the completed data in wide format) and
 the settings used.
 }
@@ -82,8 +99,8 @@ the settings used.
 Estimates the treatment policy effect by imputing missing outcomes from the
 causal model and analysing the completed data with an ANCOVA at each visit
 (Nansereko et al., 2026b). The causal model is fitted by maximum a
-posteriori (MAP) estimation with Stan's optimiser, so the prior on \code{k0}
-still regularises the fit when post-ICE data are sparse, but the analysis
+posteriori (MAP) estimation with Stan's optimiser, so the priors on \code{k0}
+and \code{k1} still regularise the fit when post-ICE data are sparse, but the analysis
 relies on the causal model only for the missing outcomes: with complete
 data the estimate equals the ANCOVA estimate.
 }
@@ -116,7 +133,7 @@ fail are dropped with a warning.
 \donttest{
 sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
 imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
-                  k0_prior = k0_normal(0, 10), se = "jackknife")
+                  k0_prior = prior_normal(0, 10), se = "jackknife")
 imp
 }
 }

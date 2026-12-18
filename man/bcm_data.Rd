@@ -4,7 +4,7 @@
 \alias{bcm_data}
 \title{Prepare trial data for the Bayesian causal model}
 \usage{
-bcm_data(data, vars, data_ice = NULL, reference = NULL)
+bcm_data(data, vars, data_ice = NULL, reference = NULL, times = NULL)
 }
 \arguments{
 \item{data}{A data frame in long format (one row per subject and visit).
@@ -22,6 +22,13 @@ ICE.}
 
 \item{reference}{The level of \code{vars$group} that is the reference (control)
 arm. Defaults to the first level.}
+
+\item{times}{Numeric visit times, used by the decay parameter \code{k1} (the
+maintained effect at time \eqn{t_u} after an ICE at the visit at time
+\eqn{t_j} is multiplied by \eqn{k_1^{t_u - t_j}}). Either in visit
+order or named by visit. Must be strictly increasing. By default, if the
+visit variable is numeric its values are used; otherwise \code{times} must be
+given whenever \code{k1} is not fixed at 1.}
 }
 \value{
 An object of class \code{bcm_data}.

@@ -43,7 +43,7 @@ test_that("bcm_data validates its input", {
 test_that("make_stan_data groups subjects by observation pattern", {
   d <- toy_data()
   dat <- bcm_data(d, toy_vars(), data.frame(id = 4, visit = "w3"), reference = "pbo")
-  sd <- bcmref:::make_stan_data(dat, priors = bcm_priors(), k0_prior = k0_normal())
+  sd <- bcmref:::make_stan_data(dat, priors = bcm_priors(), k0_prior = prior_normal())
   ord <- attr(sd, "order")
   expect_equal(sd$N, sum(!is.na(d$y)))
   # every subject's observed values are found at ystart in the right order
@@ -60,4 +60,21 @@ test_that("make_stan_data groups subjects by observation pattern", {
   expect_equal(sum(sd$pat_nsub), 5)
   # default ICE prior: no D = 0 in the active arm
   expect_equal(as.vector(sd$ice_prior), c(0, 1, 1, 1))
+})
+
+test_that("visit times are taken from numeric visits or from `times`", {
+  sim <- simulate_bcm_data(n_per_arm = 10, seed = 1, n_truth = 0)
+  dat <- bcm_data(sim$data, sim$vars, sim$data_ice)
+  expect_equal(dat$times, c(4, 8, 14, 20, 26))
+
+  d <- toy_data()  # factor visits
+  dat <- bcm_data(d, toy_vars())
+  expect_null(dat$times)
+  expect_equal(bcmref:::dat_times(dat, prior_fixed(1)), 1:3)
+  expect_error(bcmref:::dat_times(dat, prior_beta(2, 1)), "times")
+  dat <- bcm_data(d, toy_vars(), times = c(w3 = 12, w1 = 4, w2 = 8))
+  expect_equal(dat$times, c(4, 8, 12))
+  expect_error(bcm_data(d, toy_vars(), times = c(4, 8)), "one value per visit")
+  expect_error(bcm_data(d, toy_vars(), times = c(4, 8, 8)), "strictly increasing")
+  expect_error(bcm_data(d, toy_vars(), times = c(a = 1, b = 2, c = 3)), "names")
 })

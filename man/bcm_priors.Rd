@@ -35,9 +35,9 @@ otherwise. Only used by \code{\link[=bcm]{bcm()}}.}
 A list of class \code{bcm_priors}.
 }
 \description{
-All priors except that for \code{k0} (see \link{k0_prior}) are specified on a
-standardised outcome scale: the outcome is centred and scaled by the mean
-and standard deviation of all observed outcomes (a common scale for all
-visits), and covariates are centred and scaled. The defaults are weakly
-informative on this scale.
+All priors except those for \code{k0} and \code{k1} (see \link{param_prior}) are
+specified on a standardised outcome scale: the outcome is centred and
+scaled by the mean and standard deviation of all observed outcomes (a
+common scale for all visits), and covariates are centred and scaled. The
+defaults are weakly informative on this scale.
 }

@@ -19,7 +19,7 @@
 \value{
 \code{summary()} returns a list of class \code{summary.bcm_fit} with data
 frames \code{tp_effect} (treatment policy effect by visit), \code{hyp_effect}
-(hypothetical on-treatment effect), \code{k0} and \code{pi_ice}, each giving the
+(hypothetical on-treatment effect), \code{k0}, \code{k1} and \code{pi_ice}, each giving the
 posterior mean, SD, credible interval, R-hat and effective sample sizes,
 plus sampler diagnostics.
 }
