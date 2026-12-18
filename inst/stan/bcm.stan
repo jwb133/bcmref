@@ -46,10 +46,10 @@ functions {
 
   // log prior density for k0 or k1: 1 normal, 2 beta, 3 uniform, 4 triangular
   // (bounds are handled by the parameter's declared constraints)
-  real param_prior_lpdf(real x, int type, real lower, real upper, vector hyper) {
+  real param_prior_lpdf(real x, int type, real lb, real ub, vector hyper) {
     if (type == 1) return normal_lpdf(x | hyper[1], hyper[2]);
     if (type == 2) return beta_lpdf(x | hyper[1], hyper[2]);
-    if (type == 4) return triangular_lpdf(x | lower, hyper[1], upper);
+    if (type == 4) return triangular_lpdf(x | lb, hyper[1], ub);
     return 0;
   }
 }
