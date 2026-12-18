@@ -55,7 +55,8 @@ imp <- bcm_impute(sim$data, vars, sim$data_ice, k0_prior = k0_normal(0, 1))
 imp
 ```
 
-See `vignette("bcmref")` for more.
+See `vignette("bcmref")` for more, and [`validation/`](validation/README.md)
+for the simulation checks run on this version.
 
 ## References
 

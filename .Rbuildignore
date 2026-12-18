@@ -2,3 +2,4 @@
 ^stanExports_*
 ^README\.md$
 ^\.git$
+^validation$

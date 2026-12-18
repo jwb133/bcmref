@@ -1,0 +1,155 @@
+# Validation of bcmref
+
+This folder records the checks run on the first version of the package, beyond
+the unit tests in `tests/testthat/`. It is excluded from the built package
+(see `.Rbuildignore`). Run the scripts from the package root with the package
+installed.
+
+The results below were obtained on 18 December 2026 with R 4.3.3,
+rstan 2.32.5 and StanHeaders 2.32.5 on Ubuntu 24.04 (4 cores). The scripts use
+the same seeds, but MCMC results can differ slightly across platforms and
+Stan versions.
+
+| Script | What it checks | Run time |
+|---|---|---|
+| `truth_check.R` | True effect returned by `simulate_bcm_data()` | ~1 min |
+| `simstudy.R` | Bias, SEs and coverage of `bcm()` and `bcm_impute()` | ~40 min |
+| `k0_consistency.R` | Large-sample recovery of `k0` | ~10 min |
+
+## 1. Unit tests and R CMD check
+
+The tests in `tests/testthat/` (93 expectations; the Stan-based ones are
+skipped on CRAN, so set `NOT_CRAN=true` to run them all) check, among other
+things, that:
+
+* the per-subject log-likelihood of the observed outcomes from the Stan model
+  equals an independent R calculation (multivariate normal densities of each
+  subject's observed outcomes under the causal model) to about 1e-14, at
+  several posterior draws. This verifies the Stan likelihood, including the
+  handling of missing outcomes at arbitrary visits, the standardisation of the
+  outcome and the ordering of subjects by observation pattern.
+* the treatment policy effects computed in Stan's generated quantities match
+  the formula implemented in R.
+* with complete data, `bcm_impute()` reproduces the ANCOVA estimate exactly.
+* conditional mean imputation equals the multivariate normal conditional
+  mean, and random imputations have the right conditional variance.
+* bootstrap and multiple imputation results can be reproduced with a seed and
+  do not depend on the number of cores.
+
+`R CMD check --no-manual` (with `NOT_CRAN=true`) gave no errors. It gave one
+WARNING, caused by the check environment's locale settings, and three NOTEs
+that are standard for rstantools packages: installed size, GNU make, and an
+unused `LinkingTo: BH` with Ubuntu's system BH package.
+
+## 2. True effect in the simulation (`truth_check.R`)
+
+`simulate_bcm_data()` computes the true treatment policy effect from the
+causal model formula, using ICE probabilities estimated from 10^6 simulated
+active-arm subjects. In a complete dataset of 10^6 subjects per arm
+(k0 = 0.5), the directly simulated difference in mean outcome at week 26
+agreed with it:
+
+| | Final-visit effect |
+|---|---|
+| Formula truth | -0.5076 |
+| Direct mean difference | -0.5059 (MC SE 0.0018) |
+
+## 3. Simulation study (`simstudy.R`)
+
+**Design.** This uses the `simulate_bcm_data()` defaults, which follow the
+papers' PIONEER 1-based design with the high-ICE scenario (about 47% of the
+active arm and 61% of the control arm discontinue). There are 200 subjects
+per arm, true k0 = 0.5, and 5% sporadic MCAR missingness at every visit. A
+subject with an ICE has all post-ICE outcomes missing with probability 0.2 or
+0.9, and otherwise all observed.
+
+**Methods.**
+* Full Bayesian model, `bcm()`: k0 ~ N(0, 10²), 2 chains × 500 post-warmup
+  draws.
+* Conditional mean imputation with jackknife SEs, `bcm_impute()`: same prior.
+* ANCOVA of the complete data before any missingness, as a benchmark.
+
+**Results.** 200 replicates per scenario. The true effect is -0.5076.
+Intervals are 95%: Wald intervals for ANCOVA and the jackknife, posterior
+quantiles for `bcm()`. Per-replicate results are in `results/`.
+
+Probability post-ICE data missing = 0.2:
+
+| Method | Mean | Bias | Emp. SE | Mean est. SE | Coverage |
+|---|---|---|---|---|---|
+| Full Bayes (`bcm`) | -0.481 | 0.026 | 0.114 | 0.106 | 92.0% |
+| CM + jackknife (`bcm_impute`) | -0.488 | 0.019 | 0.131 | 0.122 | 91.5% |
+| Complete-data ANCOVA | -0.488 | 0.020 | 0.131 | 0.121 | 91.5% |
+
+Probability post-ICE data missing = 0.9:
+
+| Method | Mean | Bias | Emp. SE | Mean est. SE | Coverage |
+|---|---|---|---|---|---|
+| Full Bayes (`bcm`) | -0.456 | 0.052 | 0.172 | 0.166 | 93.0% |
+| CM + jackknife (`bcm_impute`) | -0.475 | 0.032 | 0.169 | 0.174 | 94.0% |
+| Complete-data ANCOVA | -0.488 | 0.020 | 0.131 | 0.121 | 91.5% |
+
+The Monte Carlo SE of the mean estimate is about 0.009 (0.012 at 90%
+missingness), and of coverage about 1.6%.
+
+**Interpretation.** The complete-data ANCOVA is unbiased by construction, so
+its apparent bias of 0.020 and coverage of 91.5% reflect Monte Carlo error in
+this particular set of 200 datasets, which all methods share. The fairer
+comparison is the paired difference from the complete-data ANCOVA on the same
+datasets:
+
+| Missing post-ICE | `bcm` − complete | `bcm_impute` − complete |
+|---|---|---|
+| 0.2 | 0.006 (MC SE 0.005) | -0.001 (MC SE 0.003) |
+| 0.9 | 0.032 (MC SE 0.010) | 0.012 (MC SE 0.009) |
+
+* Conditional mean imputation with jackknife SEs showed no evidence of bias
+  relative to the complete-data analysis. Its SE estimates were close to the
+  empirical SEs, and its SEs increased with the amount of missing post-ICE
+  data, as expected.
+* The full Bayesian model had smaller SEs than the complete-data ANCOVA when
+  post-ICE data were mostly observed, as in the paper. With 90% missing, only
+  about 25 active-arm subjects per dataset have post-ICE data, and the
+  estimates were biased slightly towards the null (0.03). This is a
+  small-sample effect: k0 is estimated from few subjects and the effect is
+  nonlinear in k0. The paper reports a bias in the same direction for the
+  full BCM with a diffuse k0 prior in this scenario. Section 4 shows that the
+  model recovers k0 in large samples.
+* The simulated data are slightly missing not at random (see section 4), which
+  may contribute a little to the biases of both methods.
+
+## 4. Large-sample recovery of k0 (`k0_consistency.R`)
+
+MAP estimates of k0 (true value 0.5, prior N(0, 10²)) from
+`bcm_impute(..., se = "none")`, with 20,000 subjects per arm:
+
+| Post-ICE missing | Sporadic missing | k0 estimates |
+|---|---|---|
+| 0 | 0 | 0.504, 0.505 |
+| 0 | 0.05 | 0.483, 0.482 |
+| 0.9 | 0 | 20 datasets: mean 0.515 (MC SE 0.009), SD 0.038 |
+
+* With complete post-ICE data and no other missingness, k0 is recovered
+  essentially exactly, which confirms the model and likelihood.
+* With 5% sporadic missingness there is a small bias (about -0.02). This is a
+  feature of the simulation, not the method: in `simulate_bcm_data()`,
+  discontinuation depends on the outcome at the previous visit even when that
+  outcome is missing, so the data are not exactly MAR. This is documented in
+  `?simulate_bcm_data`.
+* With 90% of post-ICE data missing, k0 is weakly identified, but estimates
+  centre on the truth. Two datasets (seeds 1 and 2) gave 0.44 and 0.38. The
+  script checks that this is not an optimiser problem: package defaults,
+  rstan defaults, much tighter LBFGS tolerances and BFGS all give the same
+  MAP (k0 = 0.375, same log posterior for seed 2).
+
+## Not yet validated
+
+* Priors other than normal for k0 (beta, truncated normal, triangular,
+  uniform) in a simulation study. They are covered by unit tests only.
+* `method = "mi"` with bootstrap SEs, beyond reproducibility and agreement
+  with conditional mean imputation in the unit tests.
+* Missingness that depends on observed outcomes (MAR but not MCAR), and ICEs
+  before the first post-baseline visit, in a simulation study.
+* Smaller sample sizes and the low-ICE scenario.
+* Comparison with the papers' own code or published results (e.g. the
+  antidepressant trial analyses).
