@@ -186,6 +186,9 @@ bcm_data <- function(data, vars, data_ice = NULL, reference = NULL, times = NULL
 
   structure(list(
     Y = Y, X = X, trt = trt, D = as.integer(D), ids = ids, visits = visits,
+    # visit and group values in their original type, for returning data to the user
+    visit_values = if (is.factor(v)) factor(visits, levels = visits) else sort(unique(v)),
+    group_values = g[first_row],
     times = times, n = n, K = K,
     groups = c(reference = reference, active = active),
     vars = vars,

@@ -54,14 +54,16 @@
 #' @return An object of class `bcm_impute` with elements `estimates` (a data
 #'   frame with the estimate, SE, confidence interval and p-value at each
 #'   visit), `map` (MAP parameter estimates on the original scale, including
-#'   `k0` and `k1`), `replicates` (matrix of jackknife/bootstrap estimates), `imputed`
-#'   (for conditional mean imputation, the completed data in wide format) and
-#'   the settings used.
+#'   `k0` and `k1`), `replicates` (matrix of jackknife/bootstrap estimates),
+#'   `imputed` (the completed outcomes for the original data, as a subjects by
+#'   visits matrix for conditional mean imputation, or a list of `n_imp` such
+#'   matrices for multiple imputation) and the settings used. Use
+#'   [bcm_imputed_data()] to get the completed data as a data frame.
 #' @references
 #' Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
 #' Standard and reference-based conditional mean imputation.
 #' *Pharmaceutical Statistics* 21(6):1246-1257.
-#' @seealso [bcm()]
+#' @seealso [bcm()], [bcm_imputed_data()]
 #' @examples
 #' \donttest{
 #' sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
@@ -107,17 +109,17 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
                             k1_prior = k1_prior)
     map_fit(sdata, init, optim_args)
   }
-  one_estimate <- function(idx, init, rng_seed) {
+  one_estimate <- function(idx, init, rng_seed, keep = FALSE) {
     if (!is.null(rng_seed)) set.seed(rng_seed)
     par <- fit_map(idx, init)
     if (is.null(par)) return(NULL)
-    est <- impute_and_analyse(dat, idx, par, method, n_imp, times)
+    est <- impute_and_analyse(dat, idx, par, method, n_imp, times, keep = keep)
     list(est = est$est, par = par, completed = est$completed)
   }
 
   # original data
   seeds <- sample.int(.Machine$integer.max, 1 + if (se == "bootstrap") n_boot else 0)
-  full <- one_estimate(seq_len(dat$n), init = "0", rng_seed = seeds[1])
+  full <- one_estimate(seq_len(dat$n), init = "0", rng_seed = seeds[1], keep = TRUE)
   if (is.null(full)) stop("MAP estimation failed for the original data.", call. = FALSE)
   init <- full$par$unconstrained_init
 
@@ -170,7 +172,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
     estimates = out,
     map = map_original_scale(full$par, dat),
     replicates = reps,
-    imputed = if (method == "condmean") full$completed else NULL,
+    imputed = full$completed,
     method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
     n_imp = if (method == "mi") n_imp else NULL, conf_level = conf_level,
     data = dat, times = times, k0_prior = k0_prior, k1_prior = k1_prior,
@@ -257,7 +259,8 @@ impute_outcomes <- function(Y, M, Sigma, random = FALSE) {
 
 # Impute and analyse one (possibly resampled) dataset; returns the ANCOVA
 # treatment estimates at each visit on the original scale
-impute_and_analyse <- function(dat, idx, par, method, n_imp, times = seq_len(dat$K)) {
+impute_and_analyse <- function(dat, idx, par, method, n_imp, times = seq_len(dat$K),
+                               keep = FALSE) {
   Y <- (dat$Y[idx, , drop = FALSE] - dat$y_center) / dat$y_scale
   X <- dat$X[idx, , drop = FALSE]
   trt <- dat$trt[idx]
@@ -271,10 +274,12 @@ impute_and_analyse <- function(dat, idx, par, method, n_imp, times = seq_len(dat
     est <- coef_trt(Yc)
     completed <- Yc * dat$y_scale + dat$y_center
   } else {
+    completed <- if (keep) vector("list", n_imp) else NULL
     est <- rowMeans(vapply(seq_len(n_imp), function(m) {
-      coef_trt(impute_outcomes(Y, M, par$Sigma, random = TRUE))
+      Yc <- impute_outcomes(Y, M, par$Sigma, random = TRUE)
+      if (keep) completed[[m]] <<- Yc * dat$y_scale + dat$y_center
+      coef_trt(Yc)
     }, numeric(dat$K)))
-    completed <- NULL
   }
   list(est = unname(est), completed = completed)
 }
@@ -339,4 +344,65 @@ print.bcm_impute <- function(x, digits = 4, ...) {
 #' @export
 summary.bcm_impute <- function(object, ...) {
   object$estimates
+}
+
+#' Completed datasets from bcm_impute
+#'
+#' Returns the completed data for the original (not resampled) data from a
+#' [bcm_impute()] fit, so that they can be analysed in other ways. With
+#' multiple imputation all `n_imp` completed datasets are returned, stacked and
+#' indexed by the column `.imp`. Imputations made within the bootstrap samples
+#' are not kept.
+#'
+#' @param object A `bcm_impute` object.
+#' @param format `"long"` (one row per subject and visit, like the data given
+#'   to [bcm_impute()]) or `"wide"` (one row per subject, one outcome column
+#'   per visit).
+#' @return A data frame with the subject id, group, covariates, and the
+#'   outcomes (observed and imputed). In long format the visit is in its own
+#'   column and the logical column `.imputed` marks imputed values; in wide
+#'   format the outcome columns are named by visit. With multiple imputation
+#'   the first column, `.imp`, gives the imputation number.
+#' @examples
+#' \donttest{
+#' sim <- simulate_bcm_data(n_per_arm = 50, seed = 1)
+#' imp <- bcm_impute(sim$data, vars = sim$vars, data_ice = sim$data_ice,
+#'                   k0_prior = prior_normal(0, 10), method = "mi",
+#'                   n_imp = 5, se = "none")
+#' head(bcm_imputed_data(imp))
+#' }
+#' @export
+bcm_imputed_data <- function(object, format = c("long", "wide")) {
+  if (!inherits(object, "bcm_impute")) stop("`object` must be a `bcm_impute` object.", call. = FALSE)
+  format <- match.arg(format)
+  dat <- object$data
+  v <- dat$vars
+  completed <- object$imputed
+  if (is.matrix(completed)) completed <- list(completed)
+  subj <- data.frame(dat$ids, dat$group_values, stringsAsFactors = FALSE)
+  names(subj) <- c(v$id, v$group)
+  if (length(v$covariates)) {
+    cov <- dat$covariate_data
+    rownames(cov) <- NULL
+    subj <- cbind(subj, cov)
+  }
+  one <- function(Yc) {
+    if (format == "wide") {
+      Yw <- as.data.frame(Yc)
+      names(Yw) <- dat$visits
+      return(cbind(subj, Yw))
+    }
+    out <- subj[rep(seq_len(dat$n), each = dat$K), , drop = FALSE]
+    out[[v$visit]] <- rep(dat$visit_values, times = dat$n)
+    out[[v$outcome]] <- as.vector(t(Yc))
+    out$.imputed <- as.vector(t(is.na(dat$Y)))
+    out
+  }
+  res <- lapply(completed, one)
+  if (object$method == "mi") {
+    res <- lapply(seq_along(res), function(m) cbind(.imp = m, res[[m]]))
+  }
+  res <- do.call(rbind, res)
+  rownames(res) <- NULL
+  res
 }

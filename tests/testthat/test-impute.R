@@ -89,3 +89,42 @@ test_that("bcm_impute estimates k1 and warns when k0 and k1 are not separable", 
                             k1_prior = prior_beta(2, 1), se = "none"),
                  "cannot distinguish")
 })
+
+test_that("bcm_impute keeps the imputed datasets", {
+  sim <- simulate_bcm_data(n_per_arm = 30, k0 = 0.5, p_post_ice_missing = 0.5,
+                           p_missing = 0.05, seed = 12, n_truth = 0)
+  mi <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2),
+                   method = "mi", n_imp = 4, n_boot = 3, seed = 2)
+  dat <- mi$data
+  expect_length(mi$imputed, 4)
+  for (Yc in mi$imputed) {
+    expect_false(anyNA(Yc))
+    expect_equal(Yc[!is.na(dat$Y)], dat$Y[!is.na(dat$Y)])
+  }
+  # imputations differ, and reproduce the reported estimate
+  expect_false(isTRUE(all.equal(mi$imputed[[1]], mi$imputed[[2]])))
+  long <- bcm_imputed_data(mi)
+  expect_equal(nrow(long), 4 * nrow(sim$complete))
+  expect_equal(names(long)[1], ".imp")
+  expect_type(long$visit, typeof(sim$data$visit))
+  est <- sapply(split(long, long$.imp), function(d) {
+    sapply(sort(unique(d$visit)), function(v) {
+      coef(lm(outcome ~ group + baseline, d[d$visit == v, ]))[2]
+    })
+  })
+  expect_equal(unname(rowMeans(est)), mi$estimates$estimate)
+  # observed values match the input data
+  m <- merge(long[long$.imp == 1, ], sim$data, by = c("id", "visit"))
+  ok <- !is.na(m$outcome.y)
+  expect_equal(m$outcome.x[ok], m$outcome.y[ok])
+  expect_equal(m$.imputed, !ok)
+
+  wide <- bcm_imputed_data(mi, "wide")
+  expect_equal(nrow(wide), 4 * dat$n)
+  expect_true(all(dat$visits %in% names(wide)))
+
+  cm <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 2), se = "none")
+  lc <- bcm_imputed_data(cm)
+  expect_false(".imp" %in% names(lc))
+  expect_equal(nrow(lc), nrow(sim$complete))
+})

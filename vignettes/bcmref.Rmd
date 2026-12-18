@@ -129,6 +129,18 @@ Bootstrap standard errors (`se = "bootstrap"`, with `n_boot` resamples
 stratified by arm) are also available, and are required with multiple
 imputation. Use `cores` to run the refits in parallel.
 
+The completed data for the original dataset are kept in the result:
+`bcm_imputed_data()` returns them as a data frame, in long (default) or wide
+format. With multiple imputation it returns all `n_imp` completed datasets,
+stacked and indexed by `.imp`, for other analyses:
+
+```{r}
+imp_mi <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
+                     k0_prior = prior_normal(0, 1), method = "mi",
+                     n_imp = 5, se = "none", seed = 1)
+head(bcm_imputed_data(imp_mi))
+```
+
 ## Priors for k0 and k1, and sensitivity analysis
 
 Available priors are `prior_normal()` (optionally truncated), `prior_beta()`,

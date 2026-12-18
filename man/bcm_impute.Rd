@@ -91,9 +91,11 @@ Results do not depend on \code{cores}.}
 An object of class \code{bcm_impute} with elements \code{estimates} (a data
 frame with the estimate, SE, confidence interval and p-value at each
 visit), \code{map} (MAP parameter estimates on the original scale, including
-\code{k0} and \code{k1}), \code{replicates} (matrix of jackknife/bootstrap estimates), \code{imputed}
-(for conditional mean imputation, the completed data in wide format) and
-the settings used.
+\code{k0} and \code{k1}), \code{replicates} (matrix of jackknife/bootstrap estimates),
+\code{imputed} (the completed outcomes for the original data, as a subjects by
+visits matrix for conditional mean imputation, or a list of \code{n_imp} such
+matrices for multiple imputation) and the settings used. Use
+\code{\link[=bcm_imputed_data]{bcm_imputed_data()}} to get the completed data as a data frame.
 }
 \description{
 Estimates the treatment policy effect by imputing missing outcomes from the
@@ -143,5 +145,5 @@ Standard and reference-based conditional mean imputation.
 \emph{Pharmaceutical Statistics} 21(6):1246-1257.
 }
 \seealso{
-\code{\link[=bcm]{bcm()}}
+\code{\link[=bcm]{bcm()}}, \code{\link[=bcm_imputed_data]{bcm_imputed_data()}}
 }
