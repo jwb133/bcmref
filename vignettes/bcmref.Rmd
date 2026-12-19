@@ -129,6 +129,17 @@ Bootstrap standard errors (`se = "bootstrap"`, with `n_boot` resamples
 stratified by arm) are also available, and are required with multiple
 imputation. Use `cores` to run the refits in parallel.
 
+For conditional mean imputation, `se = "sandwich"` gives analytical standard
+errors without any refits, from the influence function of the two-stage
+(MAP, then ANCOVA) estimator. It is much faster than the jackknife and gives
+similar standard errors (see `?bcm_impute`):
+
+```{r}
+imp_sw <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
+                     k0_prior = prior_normal(0, 1), se = "sandwich")
+cbind(jackknife = imp$estimates$se, sandwich = imp_sw$estimates$se)
+```
+
 The completed data for the original dataset are kept in the result:
 `bcm_imputed_data()` returns them as a data frame, in long (default) or wide
 format. With multiple imputation it returns all `n_imp` completed datasets,

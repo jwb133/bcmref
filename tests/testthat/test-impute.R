@@ -173,3 +173,55 @@ test_that("return_imps keeps the imputations from each bootstrap sample", {
   expect_true(is.matrix(cm$replicate_imputed[[1]]$imputed))
   expect_false(".imp" %in% names(bcm_imputed_data(cm, replicate = 1)))
 })
+
+test_that("sandwich SEs equal robust ANCOVA SEs with complete data", {
+  sim <- simulate_bcm_data(n_per_arm = 50, seed = 4, n_truth = 0)
+  a <- bcm_impute(sim$complete, sim$vars, sim$data_ice, k0_prior = prior_normal(0, 10),
+                  se = "sandwich")
+  hc0 <- sapply(sort(unique(sim$complete$visit)), function(v) {
+    d <- sim$complete[sim$complete$visit == v, ]
+    X <- model.matrix(~ group + baseline, d)
+    B <- solve(crossprod(X))
+    sqrt((B %*% crossprod(X * resid(lm(outcome ~ group + baseline, d))) %*% B)[2, 2])
+  })
+  expect_equal(a$estimates$se, hc0, tolerance = 1e-6)
+  expect_equal(sqrt(diag(a$vcov)), a$estimates$se, ignore_attr = TRUE)
+  expect_output(print(a), "sandwich")
+})
+
+test_that("sandwich SEs are close to jackknife SEs", {
+  skip_on_cran()
+  sim <- simulate_bcm_data(n_per_arm = 80, k0 = 1, k1 = 0.9, p_post_ice_missing = 0.5,
+                           p_missing = 0.05, seed = 2, n_truth = 0)
+  args <- list(sim$data, sim$vars, sim$data_ice, k0_prior = prior_normal(1, 0.5),
+               k1_prior = prior_beta(5, 1.5))
+  sw <- do.call(bcm_impute, c(args, se = "sandwich"))
+  jk <- do.call(bcm_impute, c(args, se = "jackknife", progress = FALSE))
+  expect_equal(sw$estimates$estimate, jk$estimates$estimate)
+  expect_equal(sw$estimates$se, jk$estimates$se, tolerance = 0.05)
+})
+
+test_that("sandwich SEs are refused where they are not valid", {
+  sim <- simulate_bcm_data(n_per_arm = 40, k0 = 0, p_post_ice_missing = 1, seed = 3, n_truth = 0)
+  expect_error(bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0),
+                          method = "mi", se = "sandwich"), "deterministic")
+  # k0 not identified: no post-ICE data and a flat prior
+  expect_error(suppressWarnings(
+    bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_uniform(0, 1), se = "sandwich")),
+    "not negative definite")
+  # MAP at the kink of a triangular prior, or at a bound
+  expect_error(bcmref:::check_interior(0.5, prior_triangular(0, 0.5, 1), "k0", TRUE), "triangular")
+  expect_error(bcmref:::check_interior(1, prior_uniform(0, 1), "k1", TRUE), "bound")
+  expect_silent(bcmref:::check_interior(0.7, prior_beta(2, 2), "k1", TRUE))
+  # with no post-ICE data the MAP of k0 is the mode of a triangular prior,
+  # a kink in the log density: the MAP fit succeeds, the sandwich is refused
+  tri <- suppressMessages(bcm_impute(sim$data, sim$vars, sim$data_ice,
+                                     k0_prior = prior_triangular(0, 0.5, 1), se = "none"))
+  expect_equal(tri$map$k0, 0.5, tolerance = 1e-4)
+  expect_error(suppressMessages(bcm_impute(sim$data, sim$vars, sim$data_ice,
+                                           k0_prior = prior_triangular(0, 0.5, 1),
+                                           se = "sandwich")), "triangular")
+  # J2R with no post-ICE data is fine
+  j2r <- bcm_impute(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0), se = "sandwich")
+  expect_true(all(j2r$estimates$se > 0))
+})

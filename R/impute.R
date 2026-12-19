@@ -12,8 +12,9 @@
 #' @param method `"condmean"` (conditional mean imputation, the default) or
 #'   `"mi"` (multiple imputation from the causal model, using the MAP
 #'   parameter estimates).
-#' @param se `"jackknife"` (default for conditional mean imputation; not
-#'   available with `"mi"`), `"bootstrap"` or `"none"`.
+#' @param se `"jackknife"` (default for conditional mean imputation),
+#'   `"sandwich"` (analytical; conditional mean imputation only),
+#'   `"bootstrap"` (required with `"mi"`) or `"none"`.
 #' @param n_boot Number of bootstrap samples (stratified by group).
 #' @param n_imp Number of imputations per (bootstrap) dataset when
 #'   `method = "mi"`.
@@ -53,6 +54,22 @@
 #' Confidence intervals are normal-based (estimate \eqn{\pm z \times SE});
 #' percentile intervals are also returned for the bootstrap.
 #'
+#' **Sandwich standard errors.** For conditional mean imputation, `se =
+#' "sandwich"` gives an analytical alternative to the jackknife that needs no
+#' refits. The MAP estimation and the ANCOVA are treated as stacked
+#' estimating equations, and the variance is estimated from the influence
+#' function of the two-stage estimator (Newey and McFadden, 1994, Section 6):
+#' each subject's ANCOVA influence function plus a correction for the
+#' estimation of the causal-model parameters, using the subject's score from
+#' the observed-data likelihood. The log prior is included in the Hessian of
+#' the MAP objective (as a penalty), but not in the "meat". With complete data
+#' the result is the robust (HC0) ANCOVA standard error. Like the jackknife,
+#' it estimates the sampling variance of the estimator for a given prior; it
+#' does not propagate prior uncertainty about `k0` or `k1`. It is unavailable
+#' when the MAP estimate of `k0` or `k1` is at a bound of its prior or at the
+#' mode of a triangular prior, or when a parameter is not identified (e.g. a
+#' uniform prior on `k0` with no post-ICE data in the active arm).
+#'
 #' Refits start from the MAP estimates of the original data. A refit that
 #' fails to converge is retried from a random start; replicates that still
 #' fail are dropped with a warning.
@@ -61,6 +78,8 @@
 #'   frame with the estimate, SE, confidence interval and p-value at each
 #'   visit), `map` (MAP parameter estimates on the original scale, including
 #'   `k0` and `k1`), `replicates` (matrix of jackknife/bootstrap estimates),
+#'   `vcov` (with `se = "sandwich"`, the estimated covariance matrix of the
+#'   estimates across visits),
 #'   `imputed` (the completed outcomes for the original data, as a subjects by
 #'   visits matrix for conditional mean imputation, or a list of `n_imp` such
 #'   matrices for multiple imputation), `replicate_imputed` (if `return_imps =
@@ -70,6 +89,9 @@
 #'   the settings used. Use
 #'   [bcm_imputed_data()] to get the completed data as a data frame.
 #' @references
+#' Newey WK, McFadden D (1994). Large sample estimation and hypothesis
+#' testing. In *Handbook of Econometrics*, Vol. 4, 2111-2245. Elsevier.
+#'
 #' Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
 #' Standard and reference-based conditional mean imputation.
 #' *Pharmaceutical Statistics* 21(6):1246-1257.
@@ -86,7 +108,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
                        k1_prior = prior_fixed(1), reference = NULL, times = NULL,
                        priors = bcm_priors(),
                        method = c("condmean", "mi"),
-                       se = c("jackknife", "bootstrap", "none"),
+                       se = c("jackknife", "bootstrap", "sandwich", "none"),
                        n_boot = 200, n_imp = 50, conf_level = 0.95,
                        cores = 1L, seed = NULL, optim_args = list(),
                        progress = interactive(), return_imps = FALSE) {
@@ -96,8 +118,8 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
   method <- match.arg(method)
   if (missing(se)) se <- if (method == "mi") "bootstrap" else "jackknife"
   se <- match.arg(se)
-  if (method == "mi" && se == "jackknife") {
-    stop("The jackknife requires a deterministic estimator: use method = \"condmean\" ",
+  if (method == "mi" && se %in% c("jackknife", "sandwich")) {
+    stop("The ", se, " requires a deterministic estimator: use method = \"condmean\" ",
          "or se = \"bootstrap\".", call. = FALSE)
   }
   if (!isTRUE(return_imps) && !isFALSE(return_imps)) {
@@ -137,8 +159,11 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
   init <- full$par$unconstrained_init
 
   # replicates
-  reps <- rep_imputed <- NULL
-  if (se != "none") {
+  reps <- rep_imputed <- vcov <- NULL
+  if (se == "sandwich") {
+    vcov <- sandwich_vcov(dat, full$par, priors, k0_prior, k1_prior, times)
+  }
+  if (se %in% c("jackknife", "bootstrap")) {
     if (se == "jackknife") {
       idx_list <- lapply(seq_len(dat$n), function(i) seq_len(dat$n)[-i])
       rep_seeds <- rep(list(NULL), dat$n)
@@ -166,6 +191,9 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
   est <- full$est
   z <- stats::qnorm(1 - (1 - conf_level) / 2)
   out <- data.frame(visit = dat$visits, estimate = est)
+  if (!is.null(vcov)) {
+    se_est <- sqrt(diag(vcov))
+  }
   if (!is.null(reps)) {
     ok <- stats::complete.cases(reps)
     if (any(!ok)) {
@@ -181,6 +209,8 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
       out$lower_pct <- apply(reps, 2, stats::quantile, (1 - conf_level) / 2, names = FALSE)
       out$upper_pct <- apply(reps, 2, stats::quantile, 1 - (1 - conf_level) / 2, names = FALSE)
     }
+  }
+  if (se != "none") {
     out$se <- se_est
     out$lower <- est - z * se_est
     out$upper <- est + z * se_est
@@ -193,6 +223,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
     estimates = out,
     map = map_original_scale(full$par, dat),
     replicates = reps,
+    vcov = vcov,
     imputed = full$completed,
     replicate_imputed = rep_imputed,
     method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
@@ -205,26 +236,41 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
 # MAP estimation via rstan::optimizing; returns parameters on the standardised
 # scale, or NULL on failure
 map_fit <- function(sdata, init = "0", optim_args = list(), tries = 3) {
-  for (attempt in seq_len(tries)) {
+  run <- function(init) {
     args <- utils::modifyList(
       list(object = stanmodels$bcm, data = sdata, init = init,
            as_vector = FALSE, algorithm = "LBFGS", iter = 5000, hessian = FALSE,
            tol_rel_obj = 10, tol_rel_grad = 1e3,
            verbose = FALSE, refresh = 0),
       optim_args)
-    r <- tryCatch({
+    tryCatch({
       res <- NULL
       utils::capture.output(res <- suppressWarnings(do.call(rstan::optimizing, args)))
       res
     }, error = function(e) NULL)
+  }
+  as_init <- function(p) {
+    init_list <- list(mu_c = as.array(p$mu_c), mu_a = as.array(p$mu_a),
+                      L_Omega = p$L_Omega, tau = as.array(p$tau))
+    if (sdata$P > 0) init_list$alpha <- matrix(p$alpha, sdata$P, sdata$K)
+    if (sdata$k0_fixed == 0) init_list$k0_par <- as.array(p$k0)
+    if (sdata$k1_fixed == 0) init_list$k1_par <- as.array(p$k1)
+    init_list
+  }
+  for (attempt in seq_len(tries)) {
+    r <- run(init)
+    # A line search failure (code 70) happens at a kink of the log density,
+    # e.g. a MAP at the mode of a triangular prior. Accept it if a restart from
+    # the returned point does not improve on it.
+    if (!is.null(r) && isTRUE(r$return_code == 70)) {
+      r2 <- run(as_init(r$par))
+      ok <- !is.null(r2) && r2$return_code %in% c(0, 70) &&
+        abs(r2$value - r$value) < 1e-6 * max(1, abs(r$value))
+      r <- if (ok) utils::modifyList(r2, list(return_code = 0)) else NULL
+    }
     if (!is.null(r) && isTRUE(r$return_code == 0)) {
       p <- r$par
-      init_list <- list(mu_c = as.array(p$mu_c), mu_a = as.array(p$mu_a),
-                        L_Omega = p$L_Omega, tau = as.array(p$tau))
-      if (sdata$P > 0) init_list$alpha <- matrix(p$alpha, sdata$P, sdata$K)
-      if (sdata$k0_fixed == 0) init_list$k0_par <- as.array(p$k0)
-      if (sdata$k1_fixed == 0) init_list$k1_par <- as.array(p$k1)
-      p$unconstrained_init <- init_list
+      p$unconstrained_init <- as_init(p)
       p$alpha <- if (sdata$P > 0) matrix(p$alpha, sdata$P, sdata$K) else matrix(0, 0, sdata$K)
       p$Sigma <- matrix(p$Sigma, sdata$K, sdata$K)
       return(p)
@@ -240,13 +286,15 @@ bcm_means <- function(par, X, trt, D, times = seq_along(par$mu_c)) {
   M <- matrix(par$mu_c, n, K, byrow = TRUE)
   if (ncol(X) > 0) M <- M + X %*% matrix(par$alpha, ncol(X), K)
   delta <- par$mu_a - par$mu_c
-  for (i in which(trt == 1)) {
-    d <- D[i]
-    if (d > 0) M[i, seq_len(d)] <- M[i, seq_len(d)] + delta[seq_len(d)]
-    if (d > 0 && d < K) {
+  act <- trt == 1
+  for (d in setdiff(unique(D[act]), 0)) {
+    rows <- which(act & D == d)
+    add <- delta
+    if (d < K) {
       post <- (d + 1):K
-      M[i, post] <- M[i, post] + par$k0 * par$k1^(times[post] - times[d]) * delta[d]
+      add[post] <- par$k0 * par$k1^(times[post] - times[d]) * delta[d]
     }
+    M[rows, ] <- M[rows, ] + rep(add, each = length(rows))
   }
   M
 }
@@ -348,6 +396,7 @@ print.bcm_impute <- function(x, digits = 4, ...) {
   cat("Imputation:", if (x$method == "condmean") "conditional mean" else
         paste0("multiple (", x$n_imp, " imputations)"), "\n")
   cat("Standard errors:", switch(x$se, jackknife = "jackknife",
+                                 sandwich = "sandwich (analytical)",
                                  bootstrap = paste0("bootstrap (", x$n_boot, " samples)"),
                                  none = "none"), "\n")
   print_k_priors(x$k0_prior, x$k1_prior)

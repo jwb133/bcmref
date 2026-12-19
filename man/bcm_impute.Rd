@@ -14,7 +14,7 @@ bcm_impute(
   times = NULL,
   priors = bcm_priors(),
   method = c("condmean", "mi"),
-  se = c("jackknife", "bootstrap", "none"),
+  se = c("jackknife", "bootstrap", "sandwich", "none"),
   n_boot = 200,
   n_imp = 50,
   conf_level = 0.95,
@@ -67,8 +67,9 @@ given whenever \code{k1} is not fixed at 1.}
 \code{"mi"} (multiple imputation from the causal model, using the MAP
 parameter estimates).}
 
-\item{se}{\code{"jackknife"} (default for conditional mean imputation; not
-available with \code{"mi"}), \code{"bootstrap"} or \code{"none"}.}
+\item{se}{\code{"jackknife"} (default for conditional mean imputation),
+\code{"sandwich"} (analytical; conditional mean imputation only),
+\code{"bootstrap"} (required with \code{"mi"}) or \code{"none"}.}
 
 \item{n_boot}{Number of bootstrap samples (stratified by group).}
 
@@ -100,6 +101,8 @@ An object of class \code{bcm_impute} with elements \code{estimates} (a data
 frame with the estimate, SE, confidence interval and p-value at each
 visit), \code{map} (MAP parameter estimates on the original scale, including
 \code{k0} and \code{k1}), \code{replicates} (matrix of jackknife/bootstrap estimates),
+\code{vcov} (with \code{se = "sandwich"}, the estimated covariance matrix of the
+estimates across visits),
 \code{imputed} (the completed outcomes for the original data, as a subjects by
 visits matrix for conditional mean imputation, or a list of \code{n_imp} such
 matrices for multiple imputation), \code{replicate_imputed} (if \code{return_imps = TRUE}, a list with, for each jackknife/bootstrap sample, the row indices
@@ -138,6 +141,21 @@ bootstrap samples. The point estimate is always from the original data.
 Confidence intervals are normal-based (estimate \eqn{\pm z \times SE});
 percentile intervals are also returned for the bootstrap.
 
+\strong{Sandwich standard errors.} For conditional mean imputation, \code{se = "sandwich"} gives an analytical alternative to the jackknife that needs no
+refits. The MAP estimation and the ANCOVA are treated as stacked
+estimating equations, and the variance is estimated from the influence
+function of the two-stage estimator (Newey and McFadden, 1994, Section 6):
+each subject's ANCOVA influence function plus a correction for the
+estimation of the causal-model parameters, using the subject's score from
+the observed-data likelihood. The log prior is included in the Hessian of
+the MAP objective (as a penalty), but not in the "meat". With complete data
+the result is the robust (HC0) ANCOVA standard error. Like the jackknife,
+it estimates the sampling variance of the estimator for a given prior; it
+does not propagate prior uncertainty about \code{k0} or \code{k1}. It is unavailable
+when the MAP estimate of \code{k0} or \code{k1} is at a bound of its prior or at the
+mode of a triangular prior, or when a parameter is not identified (e.g. a
+uniform prior on \code{k0} with no post-ICE data in the active arm).
+
 Refits start from the MAP estimates of the original data. A refit that
 fails to converge is retried from a random start; replicates that still
 fail are dropped with a warning.
@@ -151,6 +169,9 @@ imp
 }
 }
 \references{
+Newey WK, McFadden D (1994). Large sample estimation and hypothesis
+testing. In \emph{Handbook of Econometrics}, Vol. 4, 2111-2245. Elsevier.
+
 Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
 Standard and reference-based conditional mean imputation.
 \emph{Pharmaceutical Statistics} 21(6):1246-1257.
