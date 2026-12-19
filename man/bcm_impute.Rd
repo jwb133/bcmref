@@ -151,7 +151,11 @@ the observed-data likelihood. The log prior is included in the Hessian of
 the MAP objective (as a penalty), but not in the "meat". With complete data
 the result is the robust (HC0) ANCOVA standard error. Like the jackknife,
 it estimates the sampling variance of the estimator for a given prior; it
-does not propagate prior uncertainty about \code{k0} or \code{k1}. It is unavailable
+does not propagate prior uncertainty about \code{k0} or \code{k1}. In simulations it
+agreed closely with the jackknife and had nominal coverage when tens of
+active-arm patients had post-ICE data, but it underestimated the SE (with
+coverage of about 90\%) when only a handful did; the jackknife is then
+preferable. It is unavailable
 when the MAP estimate of \code{k0} or \code{k1} is at a bound of its prior or at the
 mode of a triangular prior, or when a parameter is not identified (e.g. a
 uniform prior on \code{k0} with no post-ICE data in the active arm).

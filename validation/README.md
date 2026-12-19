@@ -16,6 +16,7 @@ Stan versions.
 | `simstudy.R` | Bias, SEs and coverage of `bcm()` and `bcm_impute()` | ~40 min |
 | `k0_consistency.R` | Large-sample recovery of `k0` | ~10 min |
 | `k1_consistency.R` | Large-sample recovery of `k1`, alone and with `k0` | ~15 min |
+| `sandwich.R` | Sandwich versus jackknife SEs for `bcm_impute()` (run 19 December 2026) | ~1.5 h |
 
 ## 1. Unit tests and R CMD check
 
@@ -167,11 +168,52 @@ effect with faster decay fits similarly), so the small deviations in both
 datasets offset each other in the treatment effect. No simulation study of
 bias and coverage with `k1` has been done yet.
 
+## 6. Sandwich standard errors (`sandwich.R`)
+
+`bcm_impute(se = "sandwich")` was compared with the jackknife in 500
+simulated datasets per scenario. It is conditional mean imputation, with 5%
+sporadic MCAR missingness. "Patients with post-ICE data" is the average
+number of active-arm patients with at least one post-ICE outcome (of about
+96 in A, B and D, and 45 in C, who had an ICE). Results for the final visit,
+where the SEs differ most (all visits are printed by the script; earlier
+visits behave the same way or better):
+
+| Scenario | Patients with post-ICE data | Bias | Empirical SE | Sandwich SE | Jackknife SE | Coverage sandwich | Coverage jackknife |
+|---|---|---|---|---|---|---|---|
+| A: 200/arm, k0 = 0.5, 20% post-ICE missing | 75 | 0.006 | 0.119 | 0.121 | 0.122 | 94.0% | 94.6% |
+| B: 200/arm, k0 = 0.5, 90% post-ICE missing | 11 | 0.016 | 0.168 | 0.160 | 0.178 | 90.8% | 94.8% |
+| C: 100/arm, k0 = 0.5, 90% post-ICE missing | 4 | 0.018 | 0.254 | 0.219 | 0.279 | 90.0% | 95.8% |
+| D: 200/arm, k0 = 1, k1 = 0.9 (both estimated), 50% missing | 47 | 0.001 | 0.115 | 0.118 | 0.120 | 94.2% | 94.8% |
+
+The Monte Carlo SE of a coverage near 95% is about 1%.
+
+* With complete data the sandwich SE equals the robust (HC0) ANCOVA SE
+  exactly (unit test).
+* With a moderate amount of post-ICE data (A and D, including with k1
+  estimated) the sandwich and jackknife SEs agree to about 1-2%, both are
+  close to the empirical SE, and coverage is nominal. The sandwich takes
+  about 1 second against several seconds (on 4 cores) for the jackknife at
+  this sample size, and the gap grows with n.
+* With sparse post-ICE data (B and C), the sandwich underestimates the SE at
+  the later visits (by 5% in B and 14% in C), and coverage falls to 90-91%.
+  The jackknife overestimates the SE somewhat and is slightly conservative.
+  This is a small-sample failure: k0 is then estimated from a handful of
+  patients, each of whom has large influence, and the asymptotic
+  approximation behind the sandwich is poor (as for HC0 with high-leverage
+  observations in regression). The jackknife behaves like a
+  leverage-corrected sandwich.
+
+Recommendation: use the sandwich SE when post-ICE data are reasonably
+plentiful in the active arm (tens of patients), and the jackknife when they
+are sparse.
+
 ## Not yet validated
 
-* Bias, SEs and coverage when `k1` is estimated (only large-sample
-  recovery has been checked), including how informative the priors need to
-  be when post-ICE data are sparse.
+* Bias, SEs and coverage when `k1` is estimated with the full Bayesian
+  model, and with sparse post-ICE data (scenario D of section 6 covers
+  conditional mean imputation with plentiful post-ICE data only).
+* A small-sample correction for the sandwich SE when post-ICE data are
+  sparse.
 * Priors other than normal for k0 (beta, truncated normal, triangular,
   uniform) in a simulation study. They are covered by unit tests only.
 * `method = "mi"` with bootstrap SEs, beyond reproducibility and agreement
