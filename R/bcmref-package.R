@@ -10,8 +10,6 @@
 #'   model with jackknife or bootstrap inference.
 #' * [param_prior]: priors for the maintained effect parameter `k0` and the
 #'   decay parameter `k1`.
-#' * [bcm_prior_sensitivity()]: fast sensitivity analysis over `k0` and `k1`
-#'   priors.
 #' * [simulate_bcm_data()]: simulate data from the causal model.
 #'
 #' @name bcmref-package

@@ -48,33 +48,6 @@ test_that("bcm fits, summarises and gives the observed-data log-likelihood", {
                tolerance = 1e-8)
 })
 
-test_that("prior sensitivity analysis without post-ICE data", {
-  skip_on_cran()
-  sim <- simulate_bcm_data(n_per_arm = 60, k0 = 0, p_post_ice_missing = 1,
-                           seed = 9, n_truth = 0)
-  fit <- suppressWarnings(bcm(sim$data, sim$vars, sim$data_ice, k0_prior = prior_fixed(0),
-             chains = 1, iter = 400, seed = 1))
-  sens <- bcm_prior_sensitivity(fit, list(j2r = prior_fixed(0), wide = prior_normal(0, 1)),
-                             seed = 1)
-  expect_equal(sens$label, c("j2r", "wide"))
-  expect_equal(sens$mean[1], summary(fit)$tp_effect$mean[5], tolerance = 1e-10)
-  expect_gt(sens$sd[2], sens$sd[1])
-  # k0 = 1 with k1 = 0 is J2R (the effect vanishes immediately after the ICE)
-  s01 <- bcm_prior_sensitivity(fit, prior_fixed(1), prior_fixed(0))
-  expect_equal(s01$mean, sens$mean[1], tolerance = 1e-10)
-  # decaying effect lies between J2R and CIR
-  cir <- bcm_prior_sensitivity(fit, prior_fixed(1))
-  dec <- bcm_prior_sensitivity(fit, prior_fixed(1), list(prior_fixed(0.9), prior_beta(9, 1)))
-  expect_equal(nrow(dec), 2)
-  expect_true(all(dec$mean > cir$mean & dec$mean < sens$mean[1]))
-  expect_error(bcm_prior_sensitivity(fit, prior_fixed(1), prior_normal(1, 1)), "non-negative")
-
-  sim2 <- simulate_bcm_data(n_per_arm = 30, p_post_ice_missing = 0, seed = 9, n_truth = 0)
-  fit2 <- suppressWarnings(bcm(sim2$data, sim2$vars, sim2$data_ice, k0_prior = prior_normal(0, 1),
-              chains = 1, iter = 200, seed = 1))
-  expect_error(bcm_prior_sensitivity(fit2, prior_fixed(0)), "refit")
-})
-
 test_that("bcm handles no covariates and fixed k0", {
   skip_on_cran()
   sim <- simulate_bcm_data(n_per_arm = 40, seed = 10, n_truth = 0)

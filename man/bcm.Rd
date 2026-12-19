@@ -150,7 +150,5 @@ trials accommodating partially observed post-intercurrent event data.
 arXiv:2603.27010.
 }
 \seealso{
-\code{\link[=bcm_impute]{bcm_impute()}} for the imputation-based estimators,
-\code{\link[=bcm_prior_sensitivity]{bcm_prior_sensitivity()}} to vary the \code{k0} and \code{k1} priors without
-refitting.
+\code{\link[=bcm_impute]{bcm_impute()}} for the imputation-based estimators.
 }

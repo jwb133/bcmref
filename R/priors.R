@@ -181,27 +181,6 @@ param_stan_data <- function(p, name) {
   out
 }
 
-# Random draws from a k0 or k1 prior
-rprior <- function(n, p) {
-  switch(p$type,
-    normal = {
-      lo <- stats::pnorm(p$lower, p$hyper[1], p$hyper[2])
-      hi <- stats::pnorm(p$upper, p$hyper[1], p$hyper[2])
-      stats::qnorm(stats::runif(n, lo, hi), p$hyper[1], p$hyper[2])
-    },
-    beta = stats::rbeta(n, p$hyper[1], p$hyper[2]),
-    uniform = stats::runif(n, p$lower, p$upper),
-    triangular = {
-      a <- p$lower; b <- p$upper; c <- p$hyper[1]
-      u <- stats::runif(n)
-      fc <- (c - a) / (b - a)
-      ifelse(u < fc, a + sqrt(u * (b - a) * (c - a)),
-             b - sqrt((1 - u) * (b - a) * (b - c)))
-    },
-    fixed = rep(p$hyper[1], n)
-  )
-}
-
 #' Priors for the other parameters of the causal model
 #'
 #' All priors except those for `k0` and `k1` (see [param_prior]) are

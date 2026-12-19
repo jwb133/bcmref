@@ -18,8 +18,6 @@ Main functions:
 model with jackknife or bootstrap inference.
 \item \link{param_prior}: priors for the maintained effect parameter \code{k0} and the
 decay parameter \code{k1}.
-\item \code{\link[=bcm_prior_sensitivity]{bcm_prior_sensitivity()}}: fast sensitivity analysis over \code{k0} and \code{k1}
-priors.
 \item \code{\link[=simulate_bcm_data]{simulate_bcm_data()}}: simulate data from the causal model.
 }
 }

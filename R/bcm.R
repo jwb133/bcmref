@@ -79,9 +79,7 @@
 #' analysis of the causal reference-based model for missing data in clinical
 #' trials accommodating partially observed post-intercurrent event data.
 #' arXiv:2603.27010.
-#' @seealso [bcm_impute()] for the imputation-based estimators,
-#'   [bcm_prior_sensitivity()] to vary the `k0` and `k1` priors without
-#'   refitting.
+#' @seealso [bcm_impute()] for the imputation-based estimators.
 #' @examples
 #' \donttest{
 #' sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
@@ -289,92 +287,4 @@ print.bcm_fit <- function(x, prob = 0.95, ...) {
   }
   cat("Use summary() for all visits and diagnostics.\n")
   invisible(x)
-}
-
-#' Sensitivity of the treatment policy effect to the k0 and k1 priors
-#'
-#' When no post-ICE outcomes are observed in the active arm, `k0` and `k1` do
-#' not appear in the likelihood and are independent of all other parameters
-#' a posteriori. The posterior for the treatment policy effect under
-#' different priors for `k0` and `k1` can then be obtained exactly from an
-#' existing fit by replacing their draws with draws from the new priors,
-#' without refitting the model. This makes tipping-point style analyses over
-#' many priors fast.
-#'
-#' @param fit A `bcm_fit` object fitted to data with no observed post-ICE
-#'   outcomes in the active arm.
-#' @param k0_priors A list of [param_prior] objects for `k0` (optionally
-#'   named), or a single prior.
-#' @param k1_priors A list of priors for `k1`, or a single prior, or `NULL`
-#'   to use the prior from `fit` for every row. `k0_priors` and `k1_priors`
-#'   are recycled to a common length.
-#' @param visit The visit at which to report the effect (default: final
-#'   visit).
-#' @param prob Probability mass of the credible intervals.
-#' @param seed Optional random seed.
-#' @return A data frame with one row per combination of priors.
-#' @examples
-#' \donttest{
-#' sim <- simulate_bcm_data(n_per_arm = 100, p_post_ice_missing = 1, seed = 2)
-#' fit <- bcm(sim$data, vars = sim$vars, data_ice = sim$data_ice,
-#'            k0_prior = prior_fixed(0), chains = 2, iter = 1000, seed = 1)
-#' sds <- c(0, 0.25, 0.5, 1)
-#' bcm_prior_sensitivity(fit, lapply(sds, function(s)
-#'   if (s == 0) prior_fixed(0) else prior_normal(0, s)))
-#' # decaying effect: k0 = 1, k1 per week
-#' bcm_prior_sensitivity(fit, prior_fixed(1),
-#'   list(prior_fixed(0.95), prior_fixed(0.9), prior_beta(18, 2)))
-#' }
-#' @export
-bcm_prior_sensitivity <- function(fit, k0_priors, k1_priors = NULL, visit = NULL,
-                                  prob = 0.95, seed = NULL) {
-  stopifnot(inherits(fit, "bcm_fit"))
-  if (fit$data$n_post_ice_obs[["active"]] > 0) {
-    stop("Post-ICE outcomes are observed in the active arm, so the posterior ",
-         "depends jointly on k0, k1 and the other parameters: refit with bcm() for each prior.",
-         call. = FALSE)
-  }
-  as_list <- function(p) if (inherits(p, "bcm_param_prior")) list(p) else p
-  k0_priors <- as_list(k0_priors)
-  k1_priors <- if (is.null(k1_priors)) list(fit$k1_prior) else as_list(k1_priors)
-  lapply(k0_priors, check_param_prior, "k0")
-  lapply(k1_priors, check_param_prior, "k1")
-  nr <- max(length(k0_priors), length(k1_priors))
-  times <- fit$times
-  k1_used <- vapply(k1_priors, function(p) !(p$type == "fixed" && p$hyper[1] == 1), logical(1))
-  if (any(k1_used) && is.null(fit$data$times)) {
-    stop("The visit variable is not numeric, so the model must be fitted with `times` to vary k1.",
-         call. = FALSE)
-  }
-  if (!is.null(seed)) set.seed(seed)
-  dat <- fit$data
-  K <- dat$K
-  u <- if (is.null(visit)) K else match(as.character(visit), dat$visits)
-  if (is.na(u)) stop("Unknown visit.", call. = FALSE)
-  dr <- posterior::as_draws_matrix(fit$draws)
-  h <- matrix(as.numeric(dr[, paste0("hyp_effect[", seq_len(K), "]")]), ncol = K)
-  pi <- matrix(as.numeric(dr[, paste0("pi_ice[", seq_len(K + 1), "]")]), ncol = K + 1)
-  a <- (1 - prob) / 2
-  res <- lapply(seq_len(nr), function(r) {
-    p0 <- k0_priors[[(r - 1) %% length(k0_priors) + 1]]
-    p1 <- k1_priors[[(r - 1) %% length(k1_priors) + 1]]
-    k0 <- rprior(nrow(h), p0)
-    k1 <- rprior(nrow(h), p1)
-    e <- tp_effect_from(h, pi, k0, k1, times)[, u]
-    data.frame(k0_prior = format(p0), k1_prior = format(p1),
-               mean = mean(e), sd = stats::sd(e),
-               lower = unname(stats::quantile(e, a)),
-               upper = unname(stats::quantile(e, 1 - a)))
-  })
-  out <- do.call(rbind, res)
-  out$label <- if (!is.null(names(k0_priors)) && length(k0_priors) == nr) {
-    names(k0_priors)
-  } else if (!is.null(names(k1_priors)) && length(k1_priors) == nr) {
-    names(k1_priors)
-  } else {
-    NULL
-  }
-  out$visit <- dat$visits[u]
-  out[, intersect(c("label", "k0_prior", "k1_prior", "visit", "mean", "sd", "lower", "upper"),
-                  names(out))]
 }

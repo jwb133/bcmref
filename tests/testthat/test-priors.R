@@ -22,15 +22,3 @@ test_that("k0 and k1 priors are constructed and passed to Stan correctly", {
   expect_error(prior_triangular(0, 2, 1))
 })
 
-test_that("random draws from k0 priors respect their distributions", {
-  set.seed(1)
-  x <- bcmref:::rprior(2e4, prior_normal(0, 1, lower = 0))
-  expect_true(all(x >= 0))
-  expect_equal(mean(x), sqrt(2 / pi), tolerance = 0.02)
-  x <- bcmref:::rprior(2e4, prior_triangular(0, 0.25, 1))
-  expect_true(all(x >= 0 & x <= 1))
-  expect_equal(mean(x), (0 + 0.25 + 1) / 3, tolerance = 0.02)
-  expect_equal(bcmref:::rprior(3, prior_fixed(0.3)), rep(0.3, 3))
-  x <- bcmref:::rprior(2e4, prior_beta(2, 6))
-  expect_equal(mean(x), 0.25, tolerance = 0.02)
-})

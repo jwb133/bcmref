@@ -22,8 +22,6 @@ The package implements:
   `prior_uniform()`, `prior_triangular()` and `prior_fixed()` (with `k1` fixed at its
   default of 1, `k0_prior = prior_fixed(0)` gives J2R and `prior_fixed(1)`
   gives CIR).
-* **`bcm_prior_sensitivity()`**: exact, refit-free sensitivity analysis over
-  `k0` and `k1` priors when no post-ICE data are observed.
 * **`simulate_bcm_data()`**: simulation from the causal model.
 
 Unlike the papers, which assume that post-ICE outcomes are either all
