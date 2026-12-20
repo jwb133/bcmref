@@ -17,6 +17,7 @@ Stan versions.
 | `k0_consistency.R` | Large-sample recovery of `k0` | ~10 min |
 | `k1_consistency.R` | Large-sample recovery of `k1`, alone and with `k0` | ~15 min |
 | `sandwich.R` | Sandwich versus jackknife SEs for `bcm_impute()` (run 19 December 2026) | ~1.5 h |
+| `postice_missing.R` | Precision of `bcm_impute()` as post-ICE missingness varies (run 20 December 2026) | ~45 min |
 
 ## 1. Unit tests and R CMD check
 
@@ -206,6 +207,53 @@ The Monte Carlo SE of a coverage near 95% is about 1%.
 Recommendation: use the sandwich SE when post-ICE data are reasonably
 plentiful in the active arm (tens of patients), and the jackknife when they
 are sparse.
+
+## 7. Precision versus amount of post-ICE data (`postice_missing.R`)
+
+Conditional mean imputation with sandwich SEs, 1000 datasets per value of
+the probability that a subject's post-ICE outcomes are all missing (200/arm,
+true k0 = 0.5, 5% sporadic MCAR missingness, k0 prior N(0, 10^2)). True
+effect at the final visit: -0.508. "Relative efficiency" is the variance of
+the complete-data ANCOVA estimate (same datasets, no missing outcomes)
+divided by that of the imputation estimate. MC SE of the bias is about
+0.004-0.007, and of coverage about 0.7%.
+
+| P(post-ICE missing) | Patients with post-ICE data | Bias | Empirical SE | Mean sandwich SE | Coverage | Relative efficiency | Mean (SD) of k0 estimate |
+|---|---|---|---|---|---|---|---|
+| 0 | 93 | 0.000 | 0.122 | 0.121 | 94.4% | 1.01 | 0.46 (0.18) |
+| 0.2 | 75 | 0.002 | 0.121 | 0.121 | 94.9% | 1.03 | 0.46 (0.19) |
+| 0.4 | 56 | 0.006 | 0.122 | 0.122 | 94.6% | 1.01 | 0.45 (0.22) |
+| 0.5 | 47 | 0.006 | 0.123 | 0.124 | 94.5% | 0.99 | 0.45 (0.24) |
+| 0.6 | 37 | 0.009 | 0.124 | 0.126 | 95.0% | 0.98 | 0.45 (0.27) |
+| 0.7 | 28 | 0.012 | 0.128 | 0.131 | 94.5% | 0.91 | 0.44 (0.31) |
+| 0.8 | 19 | 0.015 | 0.136 | 0.139 | 94.9% | 0.81 | 0.43 (0.38) |
+| 0.9 | 9 | 0.020 | 0.167 | 0.160 | 92.7% | 0.54 | 0.41 (0.57) |
+| 0.95 | 5 | 0.014 | 0.230 | 0.181 | 86.7% | 0.28 | 0.44 (0.89) |
+
+(0.1 and 0.3 omitted here; all values are in `results/postice_missing_summary.csv`,
+and `results/postice_missing.png` plots the SEs.)
+
+![SE against probability of missing post-ICE data](results/postice_missing.png)
+
+* **The empirical SE hardly changes until most post-ICE data are missing.**
+  Up to 60% missing (about 37 patients with post-ICE data) it is within 2% of
+  the complete-data ANCOVA SE, even though k0 becomes much less precise
+  (SD 0.18 to 0.27). The final-visit effect depends on k0 only through the
+  patients with an ICE whose outcomes are missing, so moderate uncertainty
+  in k0 costs little. Precision falls off steeply only beyond 80% missing
+  (fewer than about 20 patients with post-ICE data): efficiency 0.81 at
+  80%, 0.54 at 90% and 0.28 at 95%.
+* With little missingness the imputation estimate is as efficient as the
+  complete-data ANCOVA (relative efficiency about 1.0), because the causal
+  model supplies information the ANCOVA does not use.
+* **Sandwich SE:** matches the empirical SE closely up to 80% missing, with
+  nominal coverage; it underestimates at 90% (coverage 92.7%) and badly at 95%
+  (86.7%), consistent with section 6.
+* **Bias** grows slowly with missingness, to about 0.02 (4% of the effect,
+  towards the null) at 90%. It comes from a small-sample downward bias in
+  the estimate of k0 (mean about 0.45 against 0.5 even with no post-ICE data
+  missing; k0 is in effect a ratio of a post-ICE to an on-treatment effect),
+  which matters more as more post-ICE outcomes have to be imputed.
 
 ## Not yet validated
 
