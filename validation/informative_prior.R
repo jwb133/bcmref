@@ -10,16 +10,22 @@
 # Sandwich SEs for all three; jackknife SEs for the two informative priors.
 #
 # Run from the package root:  Rscript validation/informative_prior.R
-# Takes about 2.5 hours on 4 cores (the jackknife dominates).
+# Takes about 2.5 hours on 4 cores (the jackknife dominates). Each replicate
+# is cached in cache_dir as it finishes, so an interrupted run can simply be
+# restarted; delete the cache to start afresh.
 
 library(bcmref)
 nrep <- 400
 cores <- 4
+cache_dir <- Sys.getenv("BCM_SIM_CACHE", "validation/cache_informative_prior")
+dir.create(cache_dir, showWarnings = FALSE, recursive = TRUE)
 p_grid <- c(0.8, 0.9, 0.95)
 priors <- list(flat = prior_normal(0, 10), centred = prior_normal(0.5, 0.25),
                j2r = prior_normal(0, 0.25))
 
 one <- function(r, p) {
+  f <- file.path(cache_dir, sprintf("p%02d_r%04d.rds", round(100 * p), r))
+  if (file.exists(f)) return(readRDS(f))
   sim <- simulate_bcm_data(n_per_arm = 200, k0 = 0.5, p_post_ice_missing = p,
                            p_missing = 0.05, seed = 30000 + r, n_truth = 0)
   fit <- function(pr, se) tryCatch(
@@ -37,7 +43,9 @@ one <- function(r, p) {
       se_jk = if (is.null(jk)) NA else jk$estimates$se[5],
       k0 = if (is.null(sw)) NA else sw$map$k0)
   }
-  do.call(rbind, out)
+  out <- do.call(rbind, out)
+  saveRDS(out, f)
+  out
 }
 
 truth <- simulate_bcm_data(n_per_arm = 10, k0 = 0.5, seed = 1, n_truth = 2e6)$true_effect[["26"]]
