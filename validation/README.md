@@ -19,6 +19,7 @@ Stan versions.
 | `sandwich.R` | Sandwich versus jackknife SEs for `bcm_impute()` (run 19 December 2026) | ~1.5 h |
 | `postice_missing.R` | Precision of `bcm_impute()` as post-ICE missingness varies (run 20 December 2026) | ~45 min |
 | `informative_prior.R` | Informative k0 priors with sparse post-ICE data (run 21 December 2026) | ~4 h |
+| `bias_aware.R` | Coverage of `bcm_bias_aware()` intervals at several true k0 (run 21 December 2026) | ~1.5 h |
 
 ## 1. Unit tests and R CMD check
 
@@ -313,6 +314,73 @@ Monte Carlo SE of coverage is about 1.1%.
   coverage Phi(1.96 - eta) - Phi(-1.96 - eta) is 90.5%, 86.2% and 81.8%,
   against 90.5%, 86.3% and 83.0% observed.
 
+## 9. Bias-aware intervals (`bias_aware.R`)
+
+`bcm_bias_aware()` widens and shifts the interval to allow for the bias an
+informative k0 prior can cause when the true k0 is anywhere in a stated
+range. Data as in section 8 but with true k0 = 0, 0.5 or 1 (true final-visit
+effects -0.464, -0.508, -0.551), 500 datasets per setting. Each dataset was
+analysed with a flat N(0, 10^2) prior (usual Wald interval, sandwich SE) and
+with N(0, 0.25^2) ("j2r") and N(0.5, 0.25^2) ("centred") priors, giving both
+the Wald and the bias-aware interval assuming k0 in [0, 1]. No fits failed.
+Final visit (`results/bias_aware_summary.csv`; per-dataset results in
+`results/bias_aware.csv`):
+
+| True k0 | Missing | Prior | Bias | Emp. SE | RMSE | Cov. Wald | Width Wald | Cov. bias-aware | Width bias-aware |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 0.80 | flat | 0.005 | 0.146 | 0.146 | 93.6% | 0.557 | | |
+| 0 | 0.80 | j2r | 0.003 | 0.113 | 0.113 | 94.4% | 0.435 | 95.6% | 0.498 |
+| 0 | 0.80 | centred | -0.062 | 0.114 | 0.129 | 91.2% | 0.438 | 95.6% | 0.503 |
+| 0 | 0.90 | flat | 0.004 | 0.176 | 0.176 | 92.4% | 0.636 | | |
+| 0 | 0.90 | j2r | 0.000 | 0.112 | 0.112 | 93.6% | 0.417 | 94.4% | 0.520 |
+| 0 | 0.90 | centred | -0.086 | 0.114 | 0.143 | 86.8% | 0.423 | 94.8% | 0.530 |
+| 0 | 0.95 | flat | -0.003 | 0.226 | 0.226 | 87.6% | 0.717 | | |
+| 0 | 0.95 | j2r | 0.000 | 0.107 | 0.107 | 93.6% | 0.401 | 95.0% | 0.536 |
+| 0 | 0.95 | centred | -0.100 | 0.110 | 0.148 | 84.0% | 0.411 | 95.2% | 0.547 |
+| 0.5 | 0.80 | flat | 0.005 | 0.144 | 0.144 | 94.2% | 0.546 | | |
+| 0.5 | 0.80 | j2r | 0.068 | 0.114 | 0.132 | 89.2% | 0.434 | 96.2% | 0.498 |
+| 0.5 | 0.80 | centred | 0.003 | 0.114 | 0.114 | 94.4% | 0.437 | 96.6% | 0.502 |
+| 0.5 | 0.90 | flat | 0.004 | 0.174 | 0.174 | 92.6% | 0.628 | | |
+| 0.5 | 0.90 | j2r | 0.086 | 0.112 | 0.142 | 85.2% | 0.417 | 96.6% | 0.520 |
+| 0.5 | 0.90 | centred | 0.001 | 0.114 | 0.114 | 93.0% | 0.424 | 97.2% | 0.529 |
+| 0.5 | 0.95 | flat | -0.002 | 0.226 | 0.225 | 87.8% | 0.710 | | |
+| 0.5 | 0.95 | j2r | 0.101 | 0.108 | 0.148 | 82.0% | 0.401 | 98.4% | 0.534 |
+| 0.5 | 0.95 | centred | 0.001 | 0.110 | 0.110 | 93.6% | 0.412 | 98.4% | 0.547 |
+| 1 | 0.80 | flat | 0.005 | 0.143 | 0.143 | 94.2% | 0.538 | | |
+| 1 | 0.80 | j2r | 0.135 | 0.116 | 0.178 | 76.6% | 0.440 | 92.0% | 0.507 |
+| 1 | 0.80 | centred | 0.068 | 0.117 | 0.135 | 89.0% | 0.444 | 93.0% | 0.510 |
+| 1 | 0.90 | flat | 0.004 | 0.173 | 0.173 | 92.6% | 0.621 | | |
+| 1 | 0.90 | j2r | 0.174 | 0.114 | 0.208 | 61.6% | 0.421 | 90.2% | 0.525 |
+| 1 | 0.90 | centred | 0.088 | 0.116 | 0.146 | 85.6% | 0.429 | 92.0% | 0.535 |
+| 1 | 0.95 | flat | -0.001 | 0.226 | 0.226 | 87.4% | 0.705 | | |
+| 1 | 0.95 | j2r | 0.202 | 0.109 | 0.230 | 47.8% | 0.405 | 91.2% | 0.537 |
+| 1 | 0.95 | centred | 0.103 | 0.112 | 0.152 | 81.8% | 0.416 | 92.4% | 0.551 |
+
+Monte Carlo SE of coverage is about 1%.
+
+* **The bias formula is accurate.** The largest bias over the range that
+  `bcm_bias_aware()` computes, averaged over datasets, is 0.133, 0.170 and
+  0.196 for the j2r prior at 80%, 90% and 95% missing; the actual bias when
+  k0 = 1 (the end of the range furthest from the prior) is 0.135, 0.174 and
+  0.202. For the centred prior the predicted bias at either end (about 0.066
+  to 0.098) matches the actual -0.062 to -0.100 and 0.068 to 0.103.
+* **Wald intervals with an informative prior fail when the prior is wrong**:
+  coverage 48% to 89% when k0 is 0.5 or 1 under the j2r prior, or 0 or 1
+  under the centred prior.
+* **Bias-aware intervals restore coverage across the range**: 94.4% to
+  98.4% for k0 = 0 and 0.5, conservative where the true bias is well inside
+  its range, as expected of an interval guarding against the worst case.
+  At the far end of the range (k0 = 1), where the worst case is attained
+  and there is no slack, coverage is 90% to 93%. The bias is predicted
+  correctly there, so the shortfall comes from the sandwich SE, which is
+  about 5% below the empirical SE in these settings (section 6).
+* **They are narrower than the flat-prior intervals at 90% and 95% missing**
+  (0.52 to 0.55 against 0.62 to 0.72), with better coverage, so an
+  informative prior with a stated range buys precision honestly. At 80%
+  missing they are 7% narrower.
+* With a flat prior the intervals are unchanged (bias below 0.001; not
+  tabulated), and its own Wald coverage falls to 87% at 95% missing (section 7).
+
 ## Not yet validated
 
 * Bias, SEs and coverage when `k1` is estimated with the full Bayesian
@@ -320,9 +388,8 @@ Monte Carlo SE of coverage is about 1.1%.
   conditional mean imputation with plentiful post-ICE data only).
 * A small-sample correction for the sandwich SE when post-ICE data are
   sparse.
-* Informative priors at other true values of k0 (section 8 uses k0 = 0.5
-  only), and bias-aware intervals that keep coverage under a stated bound on
-  the prior's error.
+* Bias-aware intervals with k1 free, with non-normal priors, and with
+  jackknife or bootstrap SEs in a full simulation study.
 * Priors other than normal for k0 (beta, truncated normal, triangular,
   uniform) in a simulation study. They are covered by unit tests only.
 * `method = "mi"` with bootstrap SEs, beyond reproducibility and agreement
