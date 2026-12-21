@@ -99,7 +99,8 @@
 #' Wolbers M, Noci A, Delmar P, Gower-Page C, Yiu S, Bartlett JW (2022).
 #' Standard and reference-based conditional mean imputation.
 #' *Pharmaceutical Statistics* 21(6):1246-1257.
-#' @seealso [bcm()], [bcm_imputed_data()]
+#' @seealso [bcm()], [bcm_imputed_data()], [bcm_bias_aware()] for intervals
+#'   allowing for bias from an informative prior
 #' @examples
 #' \donttest{
 #' sim <- simulate_bcm_data(n_per_arm = 100, seed = 1)
@@ -233,7 +234,7 @@ bcm_impute <- function(data, vars, data_ice = NULL, k0_prior,
     method = method, se = se, n_boot = if (se == "bootstrap") n_boot else NULL,
     n_imp = if (method == "mi") n_imp else NULL, conf_level = conf_level,
     data = dat, times = times, k0_prior = k0_prior, k1_prior = k1_prior,
-    priors = priors, call = match.call()
+    priors = priors, map_par = full$par, call = match.call()
   ), class = "bcm_impute")
 }
 

@@ -16,6 +16,13 @@
 # choice. All computations are on the standardised outcome scale.
 
 sandwich_vcov <- function(dat, par, priors, k0_prior, k1_prior, times) {
+  sandwich_parts(dat, par, priors, k0_prior, k1_prior, times)$V
+}
+
+# The pieces of the sandwich: V, the inverse Hessian of the MAP objective, the
+# derivative of the estimates with respect to theta, and the positions of k0
+# and k1 in theta (used also for the bias-aware intervals)
+sandwich_parts <- function(dat, par, priors, k0_prior, k1_prior, times) {
   K <- dat$K
   P <- ncol(dat$X)
   n <- dat$n
@@ -166,7 +173,7 @@ sandwich_vcov <- function(dat, par, priors, k0_prior, k1_prior, times) {
   IF <- IF_ols - U %*% t(Hinv) %*% t(Dmat)
   V <- crossprod(IF)
   dimnames(V) <- list(dat$visits, dat$visits)
-  V
+  list(V = V, Hinv = Hinv, Dmat = Dmat, i_k0 = i_k0, i_k1 = i_k1)
 }
 
 # log prior density of k0 or k1 (up to a constant), as in the Stan model

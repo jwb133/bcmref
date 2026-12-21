@@ -181,5 +181,6 @@ Standard and reference-based conditional mean imputation.
 \emph{Pharmaceutical Statistics} 21(6):1246-1257.
 }
 \seealso{
-\code{\link[=bcm]{bcm()}}, \code{\link[=bcm_imputed_data]{bcm_imputed_data()}}
+\code{\link[=bcm]{bcm()}}, \code{\link[=bcm_imputed_data]{bcm_imputed_data()}}, \code{\link[=bcm_bias_aware]{bcm_bias_aware()}} for intervals
+allowing for bias from an informative prior
 }

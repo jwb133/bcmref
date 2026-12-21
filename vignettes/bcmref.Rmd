@@ -171,6 +171,24 @@ then control how much uncertainty about the reference-based assumption the
 inference reflects, and a sensitivity analysis should refit the model under
 a range of priors.
 
+With some post-ICE data but not much, an informative prior for $k_0$ acts
+for the imputation estimator as a penalty: for a fixed true $k_0$ it biases
+the estimate towards the prior, and the usual intervals under-cover if the
+prior is centred away from the truth. `bcm_bias_aware()` gives intervals
+that keep their coverage for any true $k_0$ in a stated range, by allowing
+for the largest bias the prior can cause over that range:
+
+```{r}
+imp_j2r <- bcm_impute(sim$data, vars, sim$data_ice, reference = "control",
+                      k0_prior = prior_normal(0, 0.25), se = "sandwich")
+bcm_bias_aware(imp_j2r, k0_range = c(0, 1))
+```
+
+With a flat prior the bias is negligible and the intervals equal the usual
+ones; with a prior that dominates the data they are wider, and shifted to
+allow for the direction of the bias. The range, like the prior, should be
+pre-specified.
+
 ## Assumptions
 
 * Outcomes are multivariate normal with an unstructured covariance matrix
@@ -185,6 +203,9 @@ a range of priors.
   patient.
 
 ## References
+
+Armstrong TB, Kolesár M (2021). Sensitivity analysis using approximate moment
+condition models. *Quantitative Economics* 12(1):77-108.
 
 Nansereko B, Wolbers M, Carpenter J, Bartlett JW (2026a). Bayesian analysis of
 the causal reference-based model for missing data in clinical trials.
