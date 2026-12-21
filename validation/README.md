@@ -377,9 +377,10 @@ Monte Carlo SE of coverage is about 1%.
 * **They are narrower than the flat-prior intervals at 90% and 95% missing**
   (0.52 to 0.55 against 0.62 to 0.72), with better coverage, so an
   informative prior with a stated range buys precision honestly. At 80%
-  missing they are 7% narrower.
-* With a flat prior the intervals are unchanged (bias below 0.001; not
-  tabulated), and its own Wald coverage falls to 87% at 95% missing (section 7).
+  missing they are about 9% narrower. (The flat prior's own Wald coverage
+  falls to 87% at 95% missing, as in section 7; with a flat prior the
+  bias-aware interval equals the Wald interval, which is checked in the unit
+  tests rather than here.)
 
 ## Not yet validated
 
