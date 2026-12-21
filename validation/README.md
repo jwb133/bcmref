@@ -18,6 +18,7 @@ Stan versions.
 | `k1_consistency.R` | Large-sample recovery of `k1`, alone and with `k0` | ~15 min |
 | `sandwich.R` | Sandwich versus jackknife SEs for `bcm_impute()` (run 19 December 2026) | ~1.5 h |
 | `postice_missing.R` | Precision of `bcm_impute()` as post-ICE missingness varies (run 20 December 2026) | ~45 min |
+| `informative_prior.R` | Informative k0 priors with sparse post-ICE data (run 21 December 2026) | ~4 h |
 
 ## 1. Unit tests and R CMD check
 
@@ -255,6 +256,63 @@ and `results/postice_missing.png` plots the SEs.)
   missing; k0 is in effect a ratio of a post-ICE to an on-treatment effect),
   which matters more as more post-ICE outcomes have to be imputed.
 
+## 8. Informative k0 priors with sparse post-ICE data (`informative_prior.R`)
+
+Sections 6 and 7 used an essentially flat prior for k0. Here the same 400
+datasets for each level of post-ICE missingness (80%, 90%, 95%; data as in
+section 7, true k0 = 0.5, true effect -0.5076) were analysed by conditional
+mean imputation under three priors for k0:
+
+* flat: N(0, 10^2) (as in section 7);
+* centred: N(0.5, 0.25^2), centred on the true k0;
+* j2r: N(0, 0.25^2), centred on J2R, two prior SDs from the true k0.
+
+Sandwich SEs for all three, jackknife SEs for the two informative priors.
+No fits failed. Final-visit results (`results/informative_prior_summary.csv`;
+per-dataset results in `results/informative_prior.csv`):
+
+| Missing | Prior | Bias | Emp. SE | RMSE | Sandwich SE | Jackknife SE | Cov. sandwich | Cov. jackknife | k0 mean (SD) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.80 | flat | 0.003 | 0.142 | 0.142 | 0.139 | | 94.8% | | 0.48 (0.38) |
+| 0.80 | centred | 0.001 | 0.110 | 0.109 | 0.112 | 0.113 | 95.5% | 95.8% | 0.50 (0.12) |
+| 0.80 | j2r | 0.067 | 0.108 | 0.127 | 0.111 | 0.112 | 90.5% | 90.7% | 0.16 (0.13) |
+| 0.90 | flat | 0.002 | 0.176 | 0.176 | 0.161 | | 92.5% | | 0.49 (0.58) |
+| 0.90 | centred | 0.002 | 0.106 | 0.106 | 0.108 | 0.110 | 95.5% | 95.8% | 0.50 (0.11) |
+| 0.90 | j2r | 0.089 | 0.103 | 0.136 | 0.106 | 0.108 | 86.3% | 86.8% | 0.10 (0.11) |
+| 0.95 | flat | 0.024 | 0.243 | 0.244 | 0.180 | | 86.3% | | 0.39 (0.95) |
+| 0.95 | centred | 0.004 | 0.104 | 0.104 | 0.105 | 0.107 | 94.0% | 94.0% | 0.49 (0.08) |
+| 0.95 | j2r | 0.105 | 0.100 | 0.145 | 0.102 | 0.105 | 83.0% | 84.3% | 0.05 (0.09) |
+
+Monte Carlo SE of coverage is about 1.1%.
+
+* **With an informative prior both SEs are accurate.** The sandwich and the
+  jackknife agree with the empirical SE to within about 5% in every setting:
+  the under-estimation seen with a flat prior (sections 6 and 7) does not
+  occur, because the prior keeps k0 well determined.
+* **A correctly centred prior gives nominal coverage and much smaller
+  RMSE** (0.104 against 0.244 with the flat prior at 95% missing).
+* **An off-centre prior causes bias, not SE error.** With the J2R-centred
+  prior the estimate of k0 is pulled towards 0, the effect is biased towards
+  the null (0.07 to 0.11), and coverage falls (90% to 83%) as missingness
+  increases. The jackknife does no better than the sandwich, since both
+  estimate the variance correctly; the problem is the bias. Even so, its RMSE
+  is below the flat prior's at every level, because the true k0 is within
+  about sqrt(2 s^2 + 1/I) of the prior centre (s the prior SD, I the
+  information about k0 from the data), the condition for the penalised
+  estimate to have smaller mean squared error.
+* **With an informative prior the empirical SE falls as missingness rises**
+  (0.110, 0.106, 0.104 for the centred prior): as post-ICE data disappear
+  the prior acts like the fixed k0 of reference-based imputation, and the
+  information-anchoring paradox of reference-based methods returns. With the
+  flat prior the SE rises steeply instead.
+* **The results match a simple local approximation.** Writing the MAP of k0
+  as w k0_ML + (1 - w) m, with m the prior mean and w = I/(I + 1/s^2), and
+  estimating I from the flat-prior SD of k0 (w about 0.30, 0.16 and 0.07),
+  predicts the j2r k0 means (0.15, 0.08, 0.03 against 0.16, 0.10, 0.05
+  observed). With the observed bias-to-SE ratio eta, the predicted Wald
+  coverage Phi(1.96 - eta) - Phi(-1.96 - eta) is 90.5%, 86.2% and 81.8%,
+  against 90.5%, 86.3% and 83.0% observed.
+
 ## Not yet validated
 
 * Bias, SEs and coverage when `k1` is estimated with the full Bayesian
@@ -262,6 +320,9 @@ and `results/postice_missing.png` plots the SEs.)
   conditional mean imputation with plentiful post-ICE data only).
 * A small-sample correction for the sandwich SE when post-ICE data are
   sparse.
+* Informative priors at other true values of k0 (section 8 uses k0 = 0.5
+  only), and bias-aware intervals that keep coverage under a stated bound on
+  the prior's error.
 * Priors other than normal for k0 (beta, truncated normal, triangular,
   uniform) in a simulation study. They are covered by unit tests only.
 * `method = "mi"` with bootstrap SEs, beyond reproducibility and agreement
