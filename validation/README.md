@@ -371,9 +371,17 @@ Monte Carlo SE of coverage is about 1%.
   98.4% for k0 = 0 and 0.5, conservative where the true bias is well inside
   its range, as expected of an interval guarding against the worst case.
   At the far end of the range (k0 = 1), where the worst case is attained
-  and there is no slack, coverage is 90% to 93%. The bias is predicted
-  correctly there, so the shortfall comes from the sandwich SE, which is
-  about 5% below the empirical SE in these settings (section 6).
+  and there is no slack, coverage is 90% to 93%. The average bias is
+  predicted correctly there, and the shortfall is not mainly the SE: a
+  separate check with jackknife SEs (first 250 datasets at 90% and 95%
+  missing, j2r prior, k0 = 1; script not kept) gave SEs 3% below the
+  empirical SE but the same coverage, 90.8% and 91.6% (Monte Carlo SE
+  1.8%). Almost all misses are on one side, in datasets whose estimate of
+  k0 is lowest: there the error is largest but the SE, which depends on
+  the estimate of k0, is smallest, so the studentised error has a heavier
+  tail than a normal one. Possible remedies, not yet tried, are to use
+  the largest SE over the range of k0, or to invert tests at each k0 in the
+  range.
 * **They are narrower than the flat-prior intervals at 90% and 95% missing**
   (0.52 to 0.55 against 0.62 to 0.72), with better coverage, so an
   informative prior with a stated range buys precision honestly. At 80%
