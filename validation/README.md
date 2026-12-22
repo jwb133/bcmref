@@ -19,6 +19,7 @@ Stan versions.
 | `sandwich.R` | Sandwich versus jackknife SEs for `bcm_impute()` (run 19 December 2026) | ~1.5 h |
 | `postice_missing.R` | Precision of `bcm_impute()` as post-ICE missingness varies (run 20 December 2026) | ~45 min |
 | `informative_prior.R` | Informative k0 priors with sparse post-ICE data (run 21 December 2026) | ~4 h |
+| `informative_prior_sd.R` | As above, centred priors with SD 0.5 and 1 (run 22 December 2026) | ~15 min |
 | `bias_aware.R` | Coverage of `bcm_bias_aware()` intervals at several true k0 (run 21 December 2026) | ~1.5 h |
 
 ## 1. Unit tests and R CMD check
@@ -313,6 +314,53 @@ Monte Carlo SE of coverage is about 1.1%.
   observed). With the observed bias-to-SE ratio eta, the predicted Wald
   coverage Phi(1.96 - eta) - Phi(-1.96 - eta) is 90.5%, 86.2% and 81.8%,
   against 90.5%, 86.3% and 83.0% observed.
+
+### Less informative centred priors (`informative_prior_sd.R`)
+
+To see how informative the prior must be before the empirical SE stops
+increasing with missingness, the same datasets were analysed with priors
+centred on the true k0 but with SD 0.5 and 1, between the centred N(0.5,
+0.25^2) prior and the flat prior above (sandwich SEs only; no fits failed;
+`results/informative_prior_sd_summary.csv`, per-dataset results in
+`results/informative_prior_sd.csv`). Empirical SE of the final-visit effect,
+with the earlier priors for comparison:
+
+| Missing | N(0.5, 0.25^2) | N(0.5, 0.5^2) | N(0.5, 1^2) | Flat |
+|---|---|---|---|---|
+| 0.80 | 0.110 | 0.124 | 0.135 | 0.142 |
+| 0.90 | 0.106 | 0.125 | 0.151 | 0.176 |
+| 0.95 | 0.104 | 0.123 | 0.161 | 0.243 |
+
+| Prior SD | Missing | Bias | Sandwich SE | Coverage | k0 mean (SD) |
+|---|---|---|---|---|---|
+| 0.5 | 0.80 | 0.001 | 0.124 | 95.0% | 0.49 (0.24) |
+| 0.5 | 0.90 | 0.002 | 0.124 | 95.0% | 0.50 (0.26) |
+| 0.5 | 0.95 | 0.007 | 0.119 | 92.5% | 0.48 (0.24) |
+| 1 | 0.80 | 0.002 | 0.133 | 95.0% | 0.49 (0.33) |
+| 1 | 0.90 | 0.001 | 0.144 | 93.5% | 0.50 (0.43) |
+| 1 | 0.95 | 0.011 | 0.146 | 90.5% | 0.46 (0.48) |
+
+The Monte Carlo SE of each empirical SE is about 3.5% of its value.
+
+* With prior SD 1 the empirical SE increases with missingness (0.135, 0.151,
+  0.161); with SD 0.5 it is flat (0.124, 0.125, 0.123); with SD 0.25 it
+  decreases. As post-ICE data disappear the estimator moves from the ML
+  imputation estimator, whose variance rises, towards reference-based
+  imputation with k0 fixed at the prior mean, whose variance is lower, so
+  with any proper prior the SE eventually falls. The extra variance from
+  estimating k0 is roughly proportional to I / (I + 1/s^2)^2 (I the
+  information about k0 from the data, s the prior SD), which is largest
+  when I = 1/s^2. In an analytical two-visit version of the model the SE
+  stops rising where I is 1 to 2 times 1/s^2. Here the flat-prior SD of the
+  estimate of k0 (about 0.38, 0.58 and 0.95 at 80%, 90% and 95% missing)
+  gives I s^2 of about 1.7, 0.7 and 0.3 for SD 0.5, so the SE has already
+  stopped rising at 80% missing, and 6.9, 2.9 and 1.1 for SD 1, so it rises
+  to about 95% missing, as observed. To keep the SE increasing up to a given
+  amount of missingness, the prior SD should be at least about sqrt(2)
+  times the SE of the ML estimate of k0 at that amount.
+* Bias is negligible. As with the flat prior, the sandwich SE is accurate
+  when post-ICE data are not too sparse and under-covers at 95% missing
+  with the vaguer prior (90.5% for SD 1).
 
 ## 9. Bias-aware intervals (`bias_aware.R`)
 

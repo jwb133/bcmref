@@ -9,3 +9,4 @@ bcmref.Rcheck/
 inst/doc
 validation/cache_informative_prior/
 validation/cache_bias_aware/
+validation/cache_informative_prior_sd/
